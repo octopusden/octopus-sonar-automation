@@ -77,7 +77,7 @@ Every group is test-first: the test items come before the implementation items.
 ## 7. Meta-runners
 
 - [x] 7.1 Write failing tests over the XML: both meta-runners pass `--work-dir "%WORK_DIR%"`, and `GenerateSonarReport` declares `WORK_DIR` (default `%WORK_DIR%`) and `REPORT_TASK_FILE` (default blank)
-- [ ] 7.2 Check that every build configuration using `GenerateSonarReport` defines `WORK_DIR`. A partial check found no configuration without `WORK_DIR`; the rest is unchecked
+- [x] 7.2 Check that every build configuration using `GenerateSonarReport` defines `WORK_DIR`. All of them do, and a build log confirmed that a step picks up meta-runner defaults it does not set itself
 - [x] 7.3 Change both XML files and confirm tests pass
 
 ## 8. Documentation
@@ -90,8 +90,8 @@ Every group is test-first: the test items come before the implementation items.
 
 - [x] 9.1 `./gradlew build` is green, including detekt and ktlint
   - [x] 9.1.1 (added on review) New files have `InvalidPackageDeclaration` entries in `detekt-baseline.xml`, as every existing file does
-- [ ] 9.2 The step's SonarQube account can read `api/ce/task`. If it cannot, every build falls back to `Unknown` and this change has no effect
-  - [ ] 9.2.1 Needs a run against the real server with the step's account
+- [x] 9.2 The step's SonarQube account can read `api/ce/task`. If it cannot, every build falls back to `Unknown` and this change has no effect
+  - [x] 9.2.1 Checked from a build with the step's account: it read one task on the Community server and one on the Developer server
 - [ ] 9.3 A pilot build on the plugin route waits for its task and shows its own analysis
 - [x] 9.4 No fail mode and no template change slipped in (see "Out of scope" in the proposal)
 - [x] 9.5 The accepted risks in `design.md` still match the implementation
