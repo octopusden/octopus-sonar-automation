@@ -76,6 +76,12 @@ class TeamCityNotifier(
         return messages
     }
 
+    fun notProcessedMessage(reason: String): String = buildStatus("Warning: SonarQube did not process the analysis ($reason)")
+
+    fun unavailableMessage(): String = buildStatus("Warning: SonarQube is unavailable, no report was generated")
+
+    private fun buildStatus(text: String) = "##teamcity[buildStatus text='${TeamCityEscaper.escape(text)}']"
+
     companion object {
         /**
          * Translates a branch identifier into the correct URL query parameter.

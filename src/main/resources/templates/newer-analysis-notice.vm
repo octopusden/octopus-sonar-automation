@@ -1,0 +1,3 @@
+<div id="newer-analysis-notice" style="padding: 14px 40px; background: rgba(232,200,74,0.10); border-bottom: 1px solid var(--medium); color: var(--text-strong);">
+  ⚠ SonarQube has processed a newer analysis of this branch. The quality gate is this build's, but the issues and hotspots below may come from the newer analysis.
+</div>

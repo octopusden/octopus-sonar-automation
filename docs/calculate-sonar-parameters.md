@@ -10,11 +10,17 @@ Given a component name, version, and TeamCity build ID, the tool:
 
 1. **Resolves the VCS context** — matches the build's revision list against the component's VCS settings from the Components Registry.
 2. **Calculates SonarQube parameters** — determines project key, branches, server, and extra flags.
-3. **Injects the parameters** into the running TeamCity build via `##teamcity[setParameter ...]`.
+3. **Injects the parameters** into the running TeamCity build via `##teamcity[setParameter ...]`. A parameter with an empty value is not set, because TeamCity rejects such a message.
 
 These parameters are then picked up by the downstream Sonar metarunner.
 
 Components absent from the Components Registry — the `octopusden/*` open-source repositories on GitHub — are supported too; see [Unregistered Components](#unregistered-components).
+
+### Leftover Task Files
+
+Before calculating, the tool deletes `target/sonar/report-task.txt`, `build/sonar/report-task.txt` and `.scannerwork/report-task.txt` under `--work-dir` (default: the current directory). On an agent that keeps its checkout, such a file belongs to an earlier build, and [`generate-sonar-report`](generate-sonar-report.md#waiting-for-the-analysis) would take that build's analysis for the current one.
+
+A file that cannot be deleted is logged and does not fail the step. The meta-runner passes `WORK_DIR` as `--work-dir`.
 
 ### Fetch Target Branch
 
@@ -65,7 +71,7 @@ Each entry in `applied-sast.json` has the following shape:
 | `SONAR_RUNNER_EXTRA_PARAMETERS`   | `-Dsonar.*` flags for the TeamCity sonar scanner, related to branch/pr analysis, separated by new-line             |
 | `SKIP_SONAR_METARUNNER_EXECUTION` | `true` if Sonar metarunner scan should be skipped                                                                  |
 | `SKIP_SONAR_REPORT_GENERATION`    | `true` if report generation should be skipped                                                                      |
-| `SONAR_TASK`                      | Reference to TeamCity parameter, `%SONAR_GRADLE_TASK%` for Gradle, `%SONAR_MAVEN_GOAL%` for Maven, empty otherwise |
+| `SONAR_TASK`                      | Reference to TeamCity parameter, `%SONAR_GRADLE_TASK%` for Gradle, `%SONAR_MAVEN_GOAL%` for Maven, not set otherwise |
 
 ---
 
@@ -146,7 +152,7 @@ The plugin task is set (non-empty) only when **all** of the following conditions
 - Component is labelled `java` or `kotlin`
 - Component uses Java version **17 or newer**, or is listed in `mismatch-java-version.txt`
 
-Otherwise it is set to an **empty string**.
+Otherwise the calculated value is empty, so `SONAR_TASK` is not set and keeps the value defined in the build configuration.
 
 This parameter can be composed into build-tool task parameters. For example, in a Gradle `GRADLE_TASK` parameter:
 
@@ -248,7 +254,7 @@ An unregistered component gets fixed values for every registry-derived parameter
 | `SONAR_EXTRA_PARAMETERS` / `SONAR_RUNNER_EXTRA_PARAMETERS` | Built from the source/target pair, as for any branch build |
 | `SKIP_SONAR_METARUNNER_EXECUTION` | `false` |
 | `SKIP_SONAR_REPORT_GENERATION` | `false` |
-| `SONAR_TASK` | Empty — the build system cannot be determined without the registry |
+| `SONAR_TASK` | Not set, because the build system cannot be determined without the registry |
 
 Registration is checked before the file-based skip rules, so an unregistered component is never skipped — not by `applied-sast.json`, and not by the documentation-component naming rules. A component listed in `applied-sast.json` does still take its project key, name and `sonarServer` from the override, so it is scanned under the override's identity.
 
@@ -270,7 +276,8 @@ java -jar sonar-automation-<version>.jar calculate-sonar-params \
   --vcs-facade-url=<url> \
   --component-name=<name> \
   --component-version=<version> \
-  --sonar-config-dir=<path>
+  --sonar-config-dir=<path> \
+  --work-dir=<path>
 ```
 
 | Option                       | Required | Description                                |
@@ -284,6 +291,7 @@ java -jar sonar-automation-<version>.jar calculate-sonar-params \
 | `--component-name`           | Yes      | Component name                             |
 | `--component-version`        | Yes      | Component version                          |
 | `--sonar-config-dir`         | Yes      | Directory containing sonar config files    |
+| `--work-dir`                 | No       | Directory the scanner will run in (default: current directory) |
 
 In practice this is invoked automatically by the `CalculateSonarParameters` TeamCity metarunner.
 

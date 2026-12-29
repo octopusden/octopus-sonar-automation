@@ -29,7 +29,7 @@
             <param name="COMPONENT_NAME" value="%COMPONENT_NAME%" />
             <param name="COMPONENT_VERSION" value="%BUILD_VERSION%" />
             <param name="SONAR_CONFIG_DIR" value="sonar-config" />
-            <param name="WORK_DIR" value="%WORK_DIR%" spec="text display='normal' description='Directory inside the analysed git working tree, where the target branch is fetched. Leave blank to use the default checkout directory.'" />
+            <param name="WORK_DIR" value="%WORK_DIR%" spec="text display='normal' description='Directory inside the analysed git working tree, where the target branch is fetched and the scanner runs. Leave blank to use the default checkout directory.'" />
         </parameters>
         <build-runners>
             <runner name="Checkout Sonar Configuration" type="CloneGitRepository">
@@ -44,7 +44,7 @@
             <runner name="Calculate Sonar Parameters" type="simpleRunner">
                 <parameters>
                     <param name="script.content"><![CDATA[
-"%SONAR_JDK_HOME%/bin/java" -jar "./.sonar-automation/sonar-automation-${version}.jar" calculate-sonar-params --teamcity-url "%TEAMCITY_URL%" --teamcity-user "%TEAMCITY_USER%" --teamcity-password "%TEAMCITY_PASSWORD%" --teamcity-build-id "%TEAMCITY_BUILD_ID%" --components-registry-url "%COMPONENT_REGISTRY_URL%" --vcs-facade-url "%VCS_FACADE_URL%" --component-name "%COMPONENT_NAME%" --component-version "%COMPONENT_VERSION%" --sonar-config-dir "%teamcity.build.checkoutDir%/%SONAR_CONFIG_DIR%"
+"%SONAR_JDK_HOME%/bin/java" -jar "./.sonar-automation/sonar-automation-${version}.jar" calculate-sonar-params --teamcity-url "%TEAMCITY_URL%" --teamcity-user "%TEAMCITY_USER%" --teamcity-password "%TEAMCITY_PASSWORD%" --teamcity-build-id "%TEAMCITY_BUILD_ID%" --components-registry-url "%COMPONENT_REGISTRY_URL%" --vcs-facade-url "%VCS_FACADE_URL%" --component-name "%COMPONENT_NAME%" --component-version "%COMPONENT_VERSION%" --sonar-config-dir "%teamcity.build.checkoutDir%/%SONAR_CONFIG_DIR%" --work-dir "%WORK_DIR%"
 ]]></param>
                     <param name="teamcity.step.mode" value="default"/>
                     <param name="use.custom.script" value="true"/>

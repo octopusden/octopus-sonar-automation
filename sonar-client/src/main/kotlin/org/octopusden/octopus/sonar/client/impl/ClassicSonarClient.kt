@@ -13,10 +13,17 @@ import feign.jackson.JacksonDecoder
 import feign.jackson.JacksonEncoder
 import feign.slf4j.Slf4jLogger
 import org.octopusden.octopus.sonar.client.SonarClient
+import org.octopusden.octopus.sonar.client.SonarUnreadableAnswerException
+import org.octopusden.octopus.sonar.client.dto.CeTaskDTO
+import org.octopusden.octopus.sonar.client.dto.CeTaskResponseDTO
+import org.octopusden.octopus.sonar.client.dto.ComponentDTO
+import org.octopusden.octopus.sonar.client.dto.ComponentResponseDTO
 import org.octopusden.octopus.sonar.client.dto.HotspotsResponseDTO
 import org.octopusden.octopus.sonar.client.dto.IssuesResponseDTO
 import org.octopusden.octopus.sonar.client.dto.MeasuresResponseDTO
+import org.octopusden.octopus.sonar.client.dto.ProjectAnalysesResponseDTO
 import org.octopusden.octopus.sonar.client.dto.QualityGateResponseDTO
+import java.io.IOException
 import java.util.concurrent.TimeUnit
 
 class ClassicSonarClient(
@@ -47,6 +54,21 @@ class ClassicSonarClient(
         fun searchHotspots(
             @QueryMap params: Map<String, Any>,
         ): HotspotsResponseDTO
+
+        @RequestLine("GET /api/ce/task")
+        fun getCeTask(
+            @QueryMap params: Map<String, Any>,
+        ): CeTaskResponseDTO?
+
+        @RequestLine("GET /api/components/show")
+        fun getComponent(
+            @QueryMap params: Map<String, Any>,
+        ): ComponentResponseDTO
+
+        @RequestLine("GET /api/project_analyses/search")
+        fun searchAnalyses(
+            @QueryMap params: Map<String, Any>,
+        ): ProjectAnalysesResponseDTO
     }
 
     private val api: SonarFeignApi = buildClient()
@@ -56,20 +78,24 @@ class ClassicSonarClient(
         component: String,
         metricKeys: String,
     ): MeasuresResponseDTO =
-        api.getMeasures(
-            branchParams(branch) + mapOf(
-                "component" to component,
-                "metricKeys" to metricKeys,
-            ),
-        )
+        translatingErrors {
+            api.getMeasures(
+                branchParams(branch) + mapOf(
+                    "component" to component,
+                    "metricKeys" to metricKeys,
+                ),
+            )
+        }
 
     override fun getQualityGateStatus(
         branch: String,
         projectKey: String,
     ): QualityGateResponseDTO =
-        api.getQualityGateStatus(
-            branchParams(branch) + mapOf("projectKey" to projectKey),
-        )
+        translatingErrors {
+            api.getQualityGateStatus(
+                branchParams(branch) + mapOf("projectKey" to projectKey),
+            )
+        }
 
     override fun searchIssues(
         componentKeys: String,
@@ -87,7 +113,7 @@ class ClassicSonarClient(
         ).also {
             if (inNewCodePeriod != null) it["inNewCodePeriod"] = inNewCodePeriod
         }
-        return api.searchIssues(params)
+        return translatingErrors { api.searchIssues(params) }
     }
 
     override fun searchHotspots(
@@ -97,16 +123,40 @@ class ClassicSonarClient(
         ps: Int,
         p: Int,
     ): HotspotsResponseDTO =
-        api.searchHotspots(
-            branchParams(branch) + mapOf(
-                "project" to project,
-                "status" to status,
-                "ps" to ps,
-                "p" to p,
-            ),
-        )
+        translatingErrors {
+            api.searchHotspots(
+                branchParams(branch) + mapOf(
+                    "project" to project,
+                    "status" to status,
+                    "ps" to ps,
+                    "p" to p,
+                ),
+            )
+        }
 
-    private fun branchParams(branch: String): Map<String, Any> = ClassicSonarClient.branchParams(branch)
+    override fun getCeTask(id: String): CeTaskDTO =
+        translatingErrors { api.getCeTask(mapOf("id" to id)) }?.task
+            ?: throw SonarUnreadableAnswerException(IOException("empty body"))
+
+    override fun getAnalysisQualityGateStatus(analysisId: String): QualityGateResponseDTO =
+        translatingErrors { api.getQualityGateStatus(mapOf("analysisId" to analysisId)) }
+
+    override fun getLatestAnalysisId(
+        branch: String,
+        project: String,
+    ): String? =
+        translatingErrors {
+            val response = api.searchAnalyses(branchParams(branch) + mapOf("project" to project, "ps" to 1))
+            response.analyses.firstOrNull()?.key
+        }
+
+    override fun getComponent(
+        branch: String,
+        component: String,
+    ): ComponentDTO =
+        translatingErrors {
+            api.getComponent(branchParams(branch) + mapOf("component" to component)).component
+        }
 
     private fun buildClient(): SonarFeignApi =
         Feign

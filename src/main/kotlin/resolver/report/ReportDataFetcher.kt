@@ -1,8 +1,10 @@
 package org.octopusden.octopus.sonar.resolver.report
 
 import org.octopusden.octopus.sonar.client.SonarClient
+import org.octopusden.octopus.sonar.client.SonarRequestRejectedException
 import org.octopusden.octopus.sonar.client.dto.HotspotDTO
 import org.octopusden.octopus.sonar.client.dto.IssueDTO
+import org.slf4j.LoggerFactory
 
 /**
  * Fetches all issues, hotspots, and quality gate status from SonarQube
@@ -11,6 +13,8 @@ class ReportDataFetcher(
     private val sonarClient: SonarClient,
 ) {
     companion object {
+        private val logger = LoggerFactory.getLogger(ReportDataFetcher::class.java)
+
         private const val PAGE_SIZE = 500
 
         /**
@@ -36,6 +40,7 @@ class ReportDataFetcher(
         val totalHotspots: Int,
         val hotspotsTruncated: Boolean,
         val qualityGateStatus: String,
+        val hasNewerAnalysis: Boolean = false,
     )
 
     private data class IssuesFetchResult(
@@ -51,13 +56,18 @@ class ReportDataFetcher(
         val truncated: Boolean,
     )
 
+    /**
+     * With an [analysisId], the gate is that analysis's own, and the result says whether the issues
+     * and hotspots, which are always the branch's latest, may come from a newer one.
+     */
     fun fetch(
         projectKey: String,
         branch: String,
+        analysisId: String? = null,
     ): FetchedData {
         val issuesResult = fetchAllIssues(projectKey, branch)
         val hotspotsResult = fetchAllHotspots(projectKey, branch)
-        val qualityGateStatus = sonarClient.getQualityGateStatus(branch, projectKey).projectStatus.status
+        val qualityGateStatus = sonarClient.qualityGateStatus(branch, projectKey, analysisId)
 
         return FetchedData(
             effortTotal = issuesResult.effortTotal,
@@ -68,8 +78,22 @@ class ReportDataFetcher(
             totalHotspots = hotspotsResult.totalHotspots,
             hotspotsTruncated = hotspotsResult.truncated,
             qualityGateStatus = qualityGateStatus,
+            // Checked last, so an analysis that arrived while issues were being read is noticed too.
+            hasNewerAnalysis = analysisId != null && hasNewerAnalysis(projectKey, branch, analysisId),
         )
     }
+
+    private fun hasNewerAnalysis(
+        projectKey: String,
+        branch: String,
+        analysisId: String,
+    ): Boolean =
+        try {
+            sonarClient.getLatestAnalysisId(branch, projectKey) != analysisId
+        } catch (e: SonarRequestRejectedException) {
+            logger.warn("Could not check for a newer analysis of {}: {}", branch, e.message)
+            false
+        }
 
     private fun fetchAllIssues(
         projectKey: String,
@@ -145,4 +169,15 @@ class ReportDataFetcher(
 
         return HotspotsFetchResult(hotspots = allHotspots, totalHotspots = totalHotspots, truncated = false)
     }
+}
+
+/** The gate of [analysisId], or of the latest analysis of [branch] when it is `null`. */
+internal fun SonarClient.qualityGateStatus(
+    branch: String,
+    projectKey: String,
+    analysisId: String?,
+): String {
+    val response =
+        if (analysisId == null) getQualityGateStatus(branch, projectKey) else getAnalysisQualityGateStatus(analysisId)
+    return response.projectStatus.status
 }

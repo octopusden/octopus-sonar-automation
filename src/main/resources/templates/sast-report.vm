@@ -638,6 +638,12 @@
 </style>
 </head>
 <body>
+#if($staleAnalysis)
+#parse("templates/stale-analysis-notice.vm")
+#end
+#if($hasNewerAnalysis)
+#parse("templates/newer-analysis-notice.vm")
+#end
 
 <!-- HEADER -->
 <div class="header">

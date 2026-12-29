@@ -1,6 +1,7 @@
 package org.octopusden.octopus.sonar.resolver.report
 
 import org.octopusden.octopus.sonar.client.SonarClient
+import org.octopusden.octopus.sonar.dto.StaleAnalysis
 import java.io.File
 
 /**
@@ -34,8 +35,10 @@ class ReportGenerator(
         sonarProjectName: String,
         sonarServerUrl: String,
         outputDir: File = File(DEFAULT_OUTPUT_DIR),
+        staleAnalysis: StaleAnalysis? = null,
+        analysisId: String? = null,
     ): File {
-        val fetchedData = fetcher.fetch(projectKey, branch)
+        val fetchedData = fetcher.fetch(projectKey, branch, analysisId)
 
         val reportData =
             mapper.map(
@@ -46,13 +49,10 @@ class ReportGenerator(
                 sonarServerUrl = sonarServerUrl,
                 sonarProjectKey = projectKey,
                 sourceBranch = branch,
+                staleAnalysis = staleAnalysis,
             )
 
         val html = renderer.render(reportData)
-
-        val sanitizedName = componentName.replace(Regex("[^a-zA-Z0-9._-]"), "_")
-        val sanitizedVersion = componentVersion.replace(Regex("[^a-zA-Z0-9._-]"), "_")
-        val fileName = "$sanitizedName-$sanitizedVersion-sast-report.html"
 
         if (outputDir.exists()) {
             require(outputDir.isDirectory) { "Output path exists but is not a directory: ${outputDir.absolutePath}" }
@@ -60,12 +60,23 @@ class ReportGenerator(
             throw IllegalStateException("Failed to create output directory: ${outputDir.absolutePath}")
         }
 
-        val outputFile = File(outputDir, fileName)
+        val outputFile = outputFile(outputDir, componentName, componentVersion)
         outputFile.writeText(html, Charsets.UTF_8)
         return outputFile
     }
 
     companion object {
-        private const val DEFAULT_OUTPUT_DIR = "sonar-report"
+        const val DEFAULT_OUTPUT_DIR = "sonar-report"
+
+        /** Where [generate] writes the report of this component version. */
+        fun outputFile(
+            outputDir: File,
+            componentName: String,
+            componentVersion: String,
+        ): File {
+            val sanitizedName = componentName.replace(Regex("[^a-zA-Z0-9._-]"), "_")
+            val sanitizedVersion = componentVersion.replace(Regex("[^a-zA-Z0-9._-]"), "_")
+            return File(outputDir, "$sanitizedName-$sanitizedVersion-sast-report.html")
+        }
     }
 }

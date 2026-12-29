@@ -5,6 +5,7 @@ import org.octopusden.octopus.sonar.client.dto.IssueDTO
 import org.octopusden.octopus.sonar.dto.ReportData
 import org.octopusden.octopus.sonar.dto.ReportHotspotItem
 import org.octopusden.octopus.sonar.dto.ReportIssueItem
+import org.octopusden.octopus.sonar.dto.StaleAnalysis
 
 /**
  * Maps SonarQube API DTOs into report-friendly data structures.
@@ -18,6 +19,7 @@ class ReportDataMapper {
         sonarServerUrl: String,
         sonarProjectKey: String,
         sourceBranch: String,
+        staleAnalysis: StaleAnalysis? = null,
     ): ReportData =
         ReportData(
             componentName = componentName,
@@ -34,6 +36,8 @@ class ReportDataMapper {
             sonarServerUrl = sonarServerUrl.trimEnd('/'),
             sonarProjectKey = sonarProjectKey,
             sourceBranch = sourceBranch,
+            staleAnalysis = staleAnalysis,
+            hasNewerAnalysis = fetchedData.hasNewerAnalysis,
         )
 
     private fun mapIssue(issue: IssueDTO): ReportIssueItem {

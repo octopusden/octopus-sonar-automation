@@ -47,28 +47,35 @@ class QualityGateChecker(
 
     /**
      * Performs quality gate status, new issue count, and failed metrics checks against SonarQube.
+     *
+     * A failed gate decides the build status alone, so it is returned at once, without issues or
+     * metrics. An outage in those requests could otherwise hide the failure.
+     *
+     * With an [analysisId], the gate is that analysis's own. Issues and metrics are always the
+     * branch's latest, since SonarQube has no other way to read them.
      */
     fun check(
         projectKey: String,
         branch: String,
+        analysisId: String? = null,
     ): QualityGateCheckResult {
-        val qualityGateStatus = fetchQualityGateStatus(projectKey, branch)
+        val qualityGateStatus = fetchQualityGateStatus(projectKey, branch, analysisId)
+        val gateOnly = QualityGateCheckResult(qualityGateStatus, newIssueCount = 0, failedMetrics = emptyList())
+        if (!gateOnly.isQualityGatePassed) return gateOnly
+
         val newIssueCount = fetchNewIssueCount(projectKey, branch)
         val failedMetrics = fetchFailedMetrics(projectKey, branch)
 
-        return QualityGateCheckResult(
-            qualityGateStatus = qualityGateStatus,
-            newIssueCount = newIssueCount,
-            failedMetrics = failedMetrics,
-        )
+        return gateOnly.copy(newIssueCount = newIssueCount, failedMetrics = failedMetrics)
     }
 
     private fun fetchQualityGateStatus(
         projectKey: String,
         branch: String,
+        analysisId: String?,
     ): String {
         repeat(maxRetries + 1) { attempt ->
-            val status = sonarClient.getQualityGateStatus(branch, projectKey).projectStatus.status
+            val status = sonarClient.qualityGateStatus(branch, projectKey, analysisId)
             if (status != PENDING_STATUS) return status
             if (attempt < maxRetries) {
                 logger.warn(

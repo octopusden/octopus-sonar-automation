@@ -65,15 +65,15 @@ class QualityGateCheckerTest {
     }
 
     @Test
-    fun `quality gate failed`() {
+    fun `a failed gate is returned without reading issues or metrics`() {
         every { sonarClient.getQualityGateStatus("master", "proj") } returns qualityGateResponse("ERROR")
-        every { sonarClient.searchIssues("proj", "master", false, 1, 1, true) } returns newIssuesResponse(5)
-        every { sonarClient.getMeasures("master", "proj", any<String>()) } returns measuresResponse()
 
         val result = checker.check("proj", "master")
 
         assertFalse(result.isQualityGatePassed)
         assertEquals("ERROR", result.qualityGateStatus)
+        verify(exactly = 0) { sonarClient.searchIssues(any(), any(), any(), any(), any(), any()) }
+        verify(exactly = 0) { sonarClient.getMeasures(any(), any(), any()) }
     }
 
     @Test
@@ -134,23 +134,6 @@ class QualityGateCheckerTest {
         assertEquals(emptyList(), result.failedMetrics)
     }
 
-    @Test
-    fun `combined failed gate with new issues and failed metrics`() {
-        every { sonarClient.getQualityGateStatus("master", "proj") } returns qualityGateResponse("ERROR")
-        every { sonarClient.searchIssues("proj", "master", false, 1, 1, true) } returns newIssuesResponse(10)
-        every { sonarClient.getMeasures("master", "proj", any<String>()) } returns
-            measuresResponse(
-                MeasureDTO("software_quality_reliability_rating", "3.0", false),
-            )
-
-        val result = checker.check("proj", "master")
-
-        assertFalse(result.isQualityGatePassed)
-        assertTrue(result.hasNewIssues)
-        assertTrue(result.hasFailedMetrics)
-        assertEquals(listOf("reliability"), result.failedMetrics)
-    }
-
     // --- Quality gate WARN and NONE (pending) retry tests ---
 
     @Test
@@ -192,8 +175,6 @@ class QualityGateCheckerTest {
                 qualityGateResponse("NONE"),
                 qualityGateResponse("ERROR"),
             )
-        every { sonarClient.searchIssues("proj", "master", false, 1, 1, true) } returns newIssuesResponse(5)
-        every { sonarClient.getMeasures("master", "proj", any<String>()) } returns measuresResponse()
 
         val result = fastChecker.check("proj", "master")
 

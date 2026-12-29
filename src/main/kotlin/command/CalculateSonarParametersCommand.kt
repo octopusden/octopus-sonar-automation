@@ -2,6 +2,7 @@ package org.octopusden.octopus.sonar.command
 
 import com.github.ajalt.clikt.core.CliktCommand
 import com.github.ajalt.clikt.parameters.options.check
+import com.github.ajalt.clikt.parameters.options.default
 import com.github.ajalt.clikt.parameters.options.option
 import com.github.ajalt.clikt.parameters.options.required
 import com.github.ajalt.clikt.parameters.types.int
@@ -9,7 +10,8 @@ import org.octopusden.octopus.components.registry.client.impl.ClassicComponentsR
 import org.octopusden.octopus.components.registry.client.impl.ClassicComponentsRegistryServiceClientUrlProvider
 import org.octopusden.octopus.sonar.client.TeamcityRestClient
 import org.octopusden.octopus.sonar.resolver.parameters.SonarParametersCalculator
-import org.octopusden.octopus.sonar.util.TeamCityEscaper
+import org.octopusden.octopus.sonar.resolver.report.ReportTaskFileCleaner
+import org.octopusden.octopus.sonar.util.TeamCityParameters
 import org.octopusden.octopus.vcsfacade.client.impl.ClassicVcsFacadeClient
 import org.octopusden.octopus.vcsfacade.client.impl.VcsFacadeClientParametersProvider
 import java.nio.file.Path
@@ -52,7 +54,14 @@ class CalculateSonarParametersCommand :
         .required()
         .check("$SONAR_CONFIG_DIR_OPTION is empty") { it.isNotEmpty() }
 
+    private val workDir by option(
+        WORK_DIR_OPTION,
+        help = "Directory the scanner will run in, cleaned of earlier report-task.txt files. Blank means the current directory",
+    ).default("")
+
     override fun run() {
+        ReportTaskFileCleaner(Path.of(workDir)).clean()
+
         val teamcityClient = TeamcityRestClient(teamcityUrl, teamcityUser, teamcityPassword)
         val crsClient =
             ClassicComponentsRegistryServiceClient(
@@ -99,7 +108,7 @@ class CalculateSonarParametersCommand :
         name: String,
         value: String,
     ) {
-        echo("##teamcity[setParameter name='$name' value='${TeamCityEscaper.escape(value)}']")
+        TeamCityParameters.setParameterMessage(name, value)?.let { echo(it) }
     }
 
     companion object {
@@ -114,6 +123,7 @@ class CalculateSonarParametersCommand :
         const val COMPONENT_NAME_OPTION = "--component-name"
         const val COMPONENT_VERSION_OPTION = "--component-version"
         const val SONAR_CONFIG_DIR_OPTION = "--sonar-config-dir"
+        const val WORK_DIR_OPTION = "--work-dir"
 
         const val SONAR_PROJECT_KEY_PARAMETER = "SONAR_PROJECT_KEY"
         const val SONAR_PROJECT_NAME_PARAMETER = "SONAR_PROJECT_NAME"
