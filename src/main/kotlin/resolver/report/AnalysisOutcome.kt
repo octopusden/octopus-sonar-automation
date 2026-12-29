@@ -2,7 +2,10 @@ package org.octopusden.octopus.sonar.resolver.report
 
 /** What is known about SonarQube's processing of the current build's analysis. */
 sealed interface AnalysisOutcome {
-    data object Processed : AnalysisOutcome
+    /** [analysisId] is `null` only when the server did not name the analysis. */
+    data class Processed(
+        val analysisId: String?,
+    ) : AnalysisOutcome
 
     /** Branch data on the server, if any, comes from an earlier analysis. */
     data class NotProcessed(

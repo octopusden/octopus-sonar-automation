@@ -40,6 +40,8 @@ class SonarReportWorkflow(
     private val reportGenerator = ReportGenerator(sonarClient)
 
     fun run() {
+        deleteLeftoverReport()
+
         val outcome: AnalysisOutcome
         val statusMessages: List<String>
         try {
@@ -64,6 +66,12 @@ class SonarReportWorkflow(
         }
     }
 
+    /** A kept checkout can hold this version's report from an earlier run, which would be published if this run writes none. */
+    private fun deleteLeftoverReport() {
+        val report = ReportGenerator.outputFile(request.outputDir, request.componentName, request.componentVersion)
+        if (report.exists() && !report.delete()) logger.warn("Could not delete {} left by an earlier run", report)
+    }
+
     private fun awaitAnalysis(): AnalysisOutcome {
         val task = taskFileLocator.locate(request.projectKey)
         val outcome =
@@ -74,7 +82,10 @@ class SonarReportWorkflow(
                 taskWaiter.await(task)
             }
         when (outcome) {
-            AnalysisOutcome.Processed -> Unit
+            is AnalysisOutcome.Processed ->
+                if (outcome.analysisId == null) {
+                    logger.warn("SonarQube did not name the analysis, so the results are the latest of the branch")
+                }
             is AnalysisOutcome.Unknown ->
                 logger.warn("Results may belong to an earlier analysis: {}", outcome.explanation)
             is AnalysisOutcome.NotProcessed ->
@@ -91,8 +102,10 @@ class SonarReportWorkflow(
     private fun statusMessages(outcome: AnalysisOutcome): List<String> =
         when (outcome) {
             is AnalysisOutcome.NotProcessed -> listOf(notifier.notProcessedMessage(outcome.reason))
-            AnalysisOutcome.Processed, is AnalysisOutcome.Unknown ->
-                notifier.buildMessages(qualityGateChecker.check(request.projectKey, request.sourceBranch))
+            is AnalysisOutcome.Processed, is AnalysisOutcome.Unknown ->
+                notifier.buildMessages(
+                    qualityGateChecker.check(request.projectKey, request.sourceBranch, outcome.analysisId()),
+                )
         }
 
     private fun writeReport(outcome: AnalysisOutcome) {
@@ -117,9 +130,12 @@ class SonarReportWorkflow(
                 sonarServerUrl = request.serverUrl,
                 outputDir = request.outputDir,
                 staleAnalysis = staleAnalysis,
+                analysisId = outcome.analysisId(),
             )
         echo("SAST report generated: ${outputFile.absolutePath}")
     }
+
+    private fun AnalysisOutcome.analysisId() = (this as? AnalysisOutcome.Processed)?.analysisId
 
     private fun previousAnalysisDate(): String? =
         try {

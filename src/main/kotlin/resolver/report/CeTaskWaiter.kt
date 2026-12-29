@@ -50,7 +50,7 @@ class CeTaskWaiter(
             val ceTask = sonarClient.getCeTask(task.ceTaskId)
             when (ceTask.status) {
                 CeTaskStatus.PENDING, CeTaskStatus.IN_PROGRESS -> null
-                CeTaskStatus.SUCCESS -> AnalysisOutcome.Processed
+                CeTaskStatus.SUCCESS -> AnalysisOutcome.Processed(ceTask.analysisId)
                 CeTaskStatus.FAILED, CeTaskStatus.CANCELED ->
                     AnalysisOutcome.NotProcessed(ceTask.status.name, ceTask.errorMessage, task.ceTaskUrl)
             }

@@ -6,6 +6,7 @@ data class CeTaskDTO(
     val id: String,
     val status: CeTaskStatus,
     val errorMessage: String?,
+    val analysisId: String?,
 )
 
 data class CeTaskResponseDTO(

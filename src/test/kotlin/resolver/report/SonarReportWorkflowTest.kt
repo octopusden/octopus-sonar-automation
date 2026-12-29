@@ -50,7 +50,18 @@ class SonarReportWorkflowTest {
 
     private fun taskEndsAs(status: CeTaskStatus) {
         scannerRan()
-        every { sonarClient.getCeTask("task-1") } returns CeTaskDTO("task-1", status, "server error")
+        val analysisId = "ours".takeIf { status == CeTaskStatus.SUCCESS }
+        every { sonarClient.getCeTask("task-1") } returns CeTaskDTO("task-1", status, "server error", analysisId)
+    }
+
+    private fun analysisHas(
+        gate: String,
+        latestAnalysis: String = "ours",
+    ) {
+        taskEndsAs(CeTaskStatus.SUCCESS)
+        every { sonarClient.getAnalysisQualityGateStatus("ours") } returns
+            QualityGateResponseDTO(QualityGateProjectStatusDTO(gate))
+        every { sonarClient.getLatestAnalysisId("master", "proj") } returns latestAnalysis
     }
 
     private fun branchHas(
@@ -95,14 +106,49 @@ class SonarReportWorkflowTest {
 
     @Test
     fun `a processed analysis drives the build status and the report`() {
-        taskEndsAs(CeTaskStatus.SUCCESS)
-        branchHas(gate = "ERROR")
+        analysisHas(gate = "ERROR")
+        branchHas()
 
         run()
 
         assertContains(statuses().single(), "buildProblem")
         assertFalse(report().readText().contains("stale-analysis-notice"))
+        assertFalse(report().readText().contains("newer-analysis-notice"))
         assertEquals("SAST report generated: ${report().absolutePath}", output.last())
+    }
+
+    @Test
+    fun `a newer analysis of the branch changes neither the build status nor the gate in the report`() {
+        analysisHas(gate = "ERROR", latestAnalysis = "theirs")
+        branchHas(gate = "OK")
+
+        run()
+
+        assertContains(statuses().single(), "buildProblem")
+        assertContains(report().readText(), "Quality Gate Failed")
+        assertContains(report().readText(), "id=\"newer-analysis-notice\"")
+    }
+
+    @Test
+    fun `a failed gate of a newer analysis does not fail this build`() {
+        analysisHas(gate = "OK", latestAnalysis = "theirs")
+        branchHas(gate = "ERROR")
+
+        run()
+
+        assertEquals(emptyList(), statuses())
+        assertContains(report().readText(), "Quality Gate Passed")
+    }
+
+    @Test
+    fun `the report is written when the latest analysis cannot be read`() {
+        analysisHas(gate = "OK")
+        branchHas()
+        every { sonarClient.getLatestAnalysisId(any(), any()) } throws SonarRequestRejectedException(403, IOException("forbidden"))
+
+        run()
+
+        assertFalse(report().readText().contains("newer-analysis-notice"))
     }
 
     @Test
@@ -161,6 +207,7 @@ class SonarReportWorkflowTest {
         assertContains(statuses().single(), "buildProblem")
         assertTrue(report().exists())
         verify(exactly = 0) { sonarClient.getCeTask(any()) }
+        verify(exactly = 0) { sonarClient.getLatestAnalysisId(any(), any()) }
     }
 
     @Test
@@ -213,6 +260,30 @@ class SonarReportWorkflowTest {
         assertFalse(report().exists())
         verify(exactly = 0) { sonarClient.getQualityGateStatus(any(), any()) }
         verify(exactly = 0) { sonarClient.getComponent(any(), any()) }
+    }
+
+    @Test
+    fun `a skipped report does not leave the previous build's report behind`() {
+        outputDir.mkdirs()
+        report().writeText("report of the previous build")
+        val otherVersion = outputDir.resolve("my-service-0.9.0-sast-report.html").apply { writeText("other version") }
+        every { sonarClient.getQualityGateStatus(any(), any()) } throws unavailable
+
+        run()
+
+        assertFalse(report().exists())
+        assertTrue(otherVersion.exists())
+    }
+
+    @Test
+    fun `an earlier report that cannot be deleted does not fail the run`() {
+        report().mkdirs()
+        report().resolve("blocks-deletion").writeText("")
+        every { sonarClient.getQualityGateStatus(any(), any()) } throws unavailable
+
+        run()
+
+        assertContains(statuses().single(), "no report was generated")
     }
 
     @Test

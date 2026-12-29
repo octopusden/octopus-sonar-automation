@@ -53,13 +53,13 @@ class CeTaskWaiterTest {
     private fun task(
         status: CeTaskStatus,
         errorMessage: String? = null,
-    ) = CeTaskDTO("task-1", status, errorMessage)
+    ) = CeTaskDTO("task-1", status, errorMessage, "analysis-1".takeIf { status == CeTaskStatus.SUCCESS })
 
     @Test
     fun `a finished task is not waited for`() {
         every { sonarClient.getCeTask("task-1") } returns task(CeTaskStatus.SUCCESS)
 
-        assertEquals(AnalysisOutcome.Processed, await())
+        assertEquals(AnalysisOutcome.Processed("analysis-1"), await())
         assertEquals(emptyList(), sleeps)
     }
 
@@ -68,7 +68,7 @@ class CeTaskWaiterTest {
         every { sonarClient.getCeTask("task-1") } returnsMany
             listOf(task(CeTaskStatus.PENDING), task(CeTaskStatus.IN_PROGRESS), task(CeTaskStatus.SUCCESS))
 
-        assertEquals(AnalysisOutcome.Processed, await())
+        assertEquals(AnalysisOutcome.Processed("analysis-1"), await())
         assertEquals(listOf(Duration.ofSeconds(5), Duration.ofSeconds(5)), sleeps)
     }
 
@@ -102,7 +102,7 @@ class CeTaskWaiterTest {
         every { sonarClient.getCeTask("task-1") } throws
             SonarUnavailableException(IOException("refused")) andThen task(CeTaskStatus.SUCCESS)
 
-        assertEquals(AnalysisOutcome.Processed, await())
+        assertEquals(AnalysisOutcome.Processed("analysis-1"), await())
     }
 
     @Test

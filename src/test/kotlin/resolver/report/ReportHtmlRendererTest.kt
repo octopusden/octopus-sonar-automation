@@ -28,6 +28,7 @@ class ReportHtmlRendererTest {
         issues: List<ReportIssueItem> = emptyList(),
         qualityGateStatus: String = "OK",
         staleAnalysis: StaleAnalysis? = null,
+        hasNewerAnalysis: Boolean = false,
     ) = ReportHtmlRenderer().render(
         ReportData(
             componentName = "my-service",
@@ -45,6 +46,7 @@ class ReportHtmlRendererTest {
             sonarProjectKey = "proj",
             sourceBranch = "master",
             staleAnalysis = staleAnalysis,
+            hasNewerAnalysis = hasNewerAnalysis,
         ),
     )
 
@@ -74,6 +76,16 @@ class ReportHtmlRendererTest {
     }
 
     @Test
+    fun `both reports say when a newer analysis arrived and keep the gate label`() {
+        listOf(emptyList(), listOf(issue)).forEach { issues ->
+            val html = render(issues, hasNewerAnalysis = true)
+
+            assertContains(html, "id=\"newer-analysis-notice\"")
+            assertContains(html, "Quality Gate Passed")
+        }
+    }
+
+    @Test
     fun `the reason is escaped`() {
         val html = render(staleAnalysis = staleAnalysis.copy(reason = "<script>alert(1)</script>"))
 
@@ -86,6 +98,7 @@ class ReportHtmlRendererTest {
             val html = render(issues)
 
             assertFalse(html.contains("stale-analysis-notice"))
+            assertFalse(html.contains("newer-analysis-notice"))
             assertContains(html, "Quality Gate Passed")
         }
         assertContains(render(), "All code in this branch is clean")

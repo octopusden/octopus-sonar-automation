@@ -29,7 +29,7 @@ interface SonarClient {
 }
 
 enum class CeTaskStatus { PENDING, IN_PROGRESS, SUCCESS, FAILED, CANCELED }
-data class CeTaskDTO(val id: String, val status: CeTaskStatus, val errorMessage: String?)
+data class CeTaskDTO(val id: String, val status: CeTaskStatus, val errorMessage: String?, val analysisId: String?)
 data class ComponentDTO(val key: String, val analysisDate: String?)
 
 sealed class SonarClientException(message: String, cause: Throwable) : RuntimeException(message, cause)
@@ -46,7 +46,7 @@ Existing `SonarClient` methods stay as they are. The DTOs above omit the respons
 data class ReportTask(val ceTaskId: String, val ceTaskUrl: String?, val projectKey: String?)
 
 sealed interface AnalysisOutcome {
-    data object Processed : AnalysisOutcome
+    data class Processed(val analysisId: String?) : AnalysisOutcome
     data class NotProcessed(val reason: String, val errorMessage: String?, val taskUrl: String?) : AnalysisOutcome
     data class Unknown(val explanation: String) : AnalysisOutcome
 }
@@ -134,7 +134,24 @@ class SonarReportWorkflow(...) {
 - The build problem never used those values, so its text is unchanged.
 - Otherwise an outage in one of those requests would replace a known gate failure with an "unavailable" warning and leave the build green.
 
+### 10. Delete this version's earlier report first
+
+- A run can succeed without a report. On a kept checkout, the report of an earlier run of the same version would then be published as this build's.
+- `SonarReportWorkflow` deletes that one file before it waits. Reports of other versions stay, because they are not this command's output.
+- A failed deletion is logged and does not fail the step.
+
+### 11. The gate is read by analysis ID, and the report says when newer data arrived
+
+- Another build can finish its analysis of the same branch after this build's task. A gate read by branch would then be the other build's.
+- A successful task names its `analysisId`. `QualityGateChecker` and `ReportDataFetcher` read the gate with `project_status?analysisId=`.
+- Issues, hotspots and ratings can only be read per branch. After reading them, `ReportDataFetcher` compares the latest entry of `api/project_analyses/search` with this build's analysis. If they differ, both templates show a notice.
+- The report is still written in that case. Skipping it would leave busy branches without reports.
+- If the latest analysis cannot be read because of a 4xx answer, the report has no notice and the cause is logged.
+- Without an `analysisId` (`Unknown`, or a task that names none), the gate is read by branch and no comparison is made.
+
 ## Risks / Trade-offs
+
+- The new issue count and the ratings in the build status text can come from a newer analysis. Accepted: they only affect a warning, never whether the build fails.
 
 - A custom `--report-task-file` path is not cleaned before the scan. A leftover file there can still pass for this build's. Accepted because the option is for unusual layouts and the default paths are covered.
 - A task can finish between the timeout and the report requests. The banner then describes current data as previous. Accepted: the warning is overcautious and nothing old is shown as current.

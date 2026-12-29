@@ -58,6 +58,8 @@ Every group is test-first: the test items come before the implementation items.
   - [x] 5.1.6 unavailability before the gate result sets a warning; after it, only logs
   - [x] 5.1.7 a 401 on the gate request fails the run
 - [x] 5.2 Implement `SonarReportWorkflow` (Decisions 6 and 7)
+  - [x] 5.2.1 (added on review) Delete this version's report from an earlier run before starting (Decision 10)
+  - [x] 5.2.2 (added on review) Read the gate by analysis ID, and note newer branch data in the report (Decision 11)
 - [x] 5.3 Write failing tests that `ReportGeneratorCommand` parses the new options, their defaults and blank paths
 - [x] 5.4 Add `--work-dir`, `--report-task-file`, `--ce-task-timeout-seconds` and `--ce-task-poll-interval-seconds`, and call the workflow
   - [x] 5.4.1 (added on review) An outage after a gate check that printed nothing still sets the warning

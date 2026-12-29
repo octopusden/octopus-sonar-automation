@@ -38,6 +38,8 @@ Files that name another project are ignored, and the newest of the rest is used.
 | No usable task file, or the task request was rejected or its answer unreadable | From the quality gate, with a warning in the log                                       | Latest processed analysis, which may be an earlier one                               |
 | SonarQube is unavailable (no connection or a 5xx answer)      | `Warning: SonarQube is unavailable, no report was generated`                           | None                                                                                 |
 
+The quality gate of a succeeded task is read for that exact analysis, so another build of the same branch cannot change it. SonarQube returns issues, hotspots and ratings only for the latest analysis of a branch. If a newer analysis has arrived, the report shows a notice that its issues and hotspots may come from it.
+
 The step succeeds in the second and fourth case. An outage during the wait is retried until the timeout; if SonarQube is still unavailable then, the fourth case applies. If SonarQube becomes unavailable after a status was already set, that status stays.
 
 The SonarQube account needs permission to read `ce/task` for the project. Without it, the command cannot wait and falls into the third case.
@@ -140,7 +142,7 @@ The report is written to the working directory as:
 sonar-report/<component-name>-<component-version>-sast-report.html
 ```
 
-Special characters in component name and version are replaced with `_`.
+Special characters in component name and version are replaced with `_`. The command deletes this file at the start of each run, so a run that writes no report does not leave an earlier one behind.
 
 ---
 

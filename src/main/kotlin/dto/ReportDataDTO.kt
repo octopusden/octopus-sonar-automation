@@ -57,4 +57,5 @@ data class ReportData(
     val sonarProjectKey: String,
     val sourceBranch: String,
     val staleAnalysis: StaleAnalysis? = null,
+    val hasNewerAnalysis: Boolean = false,
 )

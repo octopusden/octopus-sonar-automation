@@ -33,9 +33,15 @@ Two failures follow:
 - When SonarQube is unavailable, the step sets a warning, writes no report and succeeds.
 - When a task was not processed and the branch has no earlier analysis, the step also writes no report and succeeds.
 
-### Leftover task files
+### Other builds of the same branch
+
+- The quality gate is read for this build's own analysis, so a newer analysis of the same branch cannot pass or fail this build.
+- Issues and hotspots can only be read per branch. If a newer analysis has arrived, the report says that they may come from it.
+
+### Leftover files
 
 - `calculate-sonar-params` deletes `report-task.txt` from the default locations before the scan. Otherwise an agent that keeps its checkout could offer the previous build's successful task as this build's.
+- `generate-sonar-report` deletes this version's report from an earlier run before it starts, so a skipped report leaves none behind.
 
 ### Empty parameters
 

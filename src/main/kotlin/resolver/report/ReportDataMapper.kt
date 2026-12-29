@@ -37,6 +37,7 @@ class ReportDataMapper {
             sonarProjectKey = sonarProjectKey,
             sourceBranch = sourceBranch,
             staleAnalysis = staleAnalysis,
+            hasNewerAnalysis = fetchedData.hasNewerAnalysis,
         )
 
     private fun mapIssue(issue: IssueDTO): ReportIssueItem {

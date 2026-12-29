@@ -56,6 +56,15 @@ interface SonarClient {
 
     fun getCeTask(id: String): CeTaskDTO
 
+    /** The gate of one analysis, whatever has been processed for its branch since. */
+    fun getAnalysisQualityGateStatus(analysisId: String): QualityGateResponseDTO
+
+    /** Returns the ID of the most recent analysis of [branch], or `null` when it has none. */
+    fun getLatestAnalysisId(
+        branch: String,
+        project: String,
+    ): String?
+
     /** The component's `analysisDate` is the date of the last analysis processed for [branch]. */
     fun getComponent(
         branch: String,

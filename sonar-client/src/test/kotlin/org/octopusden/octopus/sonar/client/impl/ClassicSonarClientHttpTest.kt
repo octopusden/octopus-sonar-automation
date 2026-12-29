@@ -73,6 +73,36 @@ class ClassicSonarClientHttpTest {
     }
 
     @Test
+    fun `getCeTask reads the analysis of a finished task`() {
+        responseBody = """{"task":{"id":"task-1","status":"SUCCESS","analysisId":"analysis-1"}}"""
+
+        assertEquals("analysis-1", client.getCeTask("task-1").analysisId)
+    }
+
+    @Test
+    fun `the gate of an analysis is requested without a project or branch`() {
+        responseBody = """{"projectStatus":{"status":"ERROR"}}"""
+
+        assertEquals("ERROR", client.getAnalysisQualityGateStatus("analysis-1").projectStatus.status)
+        assertEquals("/api/qualitygates/project_status?analysisId=analysis-1", requests.last().toString())
+    }
+
+    @Test
+    fun `the latest analysis is the first of the list`() {
+        responseBody = """{"paging":{"total":2},"analyses":[{"key":"analysis-2","date":"2026-11-14T06:41:57+0000"}]}"""
+
+        assertEquals("analysis-2", client.getLatestAnalysisId("master", "proj"))
+        assertEquals(setOf("branch=master", "project=proj", "ps=1"), queryParameters())
+    }
+
+    @Test
+    fun `a branch without analyses has no latest one`() {
+        responseBody = """{"analyses":[]}"""
+
+        assertNull(client.getLatestAnalysisId("master", "proj"))
+    }
+
+    @Test
     fun `getComponent reads the analysis date of a branch`() {
         responseBody = """{"component":{"key":"proj","analysisDate":"2026-11-14T06:41:57+0000"},"ancestors":[]}"""
 

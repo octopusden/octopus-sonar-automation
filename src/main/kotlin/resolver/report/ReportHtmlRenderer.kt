@@ -51,6 +51,7 @@ class ReportHtmlRenderer {
         context.put("effortTotal", data.effortTotal)
         context.put("sourceBranch", data.sourceBranch)
         context.put("staleAnalysis", data.staleAnalysis)
+        context.put("hasNewerAnalysis", data.hasNewerAnalysis)
 
         // Quality gate
         val (cssClass, label) = qualityGateDisplay(data.qualityGateStatus, isPrevious = data.staleAnalysis != null)

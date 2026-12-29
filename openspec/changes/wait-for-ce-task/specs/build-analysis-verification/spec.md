@@ -20,6 +20,22 @@ When a report task file is found, the command SHALL poll the CE task it names un
 - **WHEN** a poll fails with a connection error or a 5xx answer and a later poll within the timeout reports success
 - **THEN** the command continues as for any successful task
 
+### Requirement: Another build's analysis does not decide this build's gate
+
+When the processed task names its analysis, the command SHALL read the quality gate of that analysis, for both the build status and the report. When a newer analysis of the branch exists once the report data has been read, the report SHALL say that its issues and hotspots may come from the newer analysis. A 4xx answer to that check SHALL be logged and SHALL NOT prevent the report.
+
+#### Scenario: Newer analysis passes while this build's gate failed
+- **WHEN** this build's analysis has a failed gate and a newer analysis of the branch has a passed one
+- **THEN** the build problem is emitted, and the report shows the failed gate and the notice
+
+#### Scenario: Newer analysis fails while this build's gate passed
+- **WHEN** this build's analysis has a passed gate and a newer analysis of the branch has a failed one
+- **THEN** no build problem is emitted
+
+#### Scenario: No newer analysis
+- **WHEN** this build's analysis is the latest of the branch
+- **THEN** the report has no notice
+
 ### Requirement: The task file is found without configuration in standard layouts
 
 The command SHALL look for `target/sonar/report-task.txt`, `build/sonar/report-task.txt` and `.scannerwork/report-task.txt` under the work directory. It SHALL ignore files that name another project and SHALL use the newest of the rest. A non-blank `--report-task-file` SHALL replace this search.
@@ -123,6 +139,14 @@ When SonarQube cannot be reached or answers with 5xx while data is being read, t
 #### Scenario: Wrong credentials
 - **WHEN** SonarQube rejects the gate request with 401
 - **THEN** the command fails
+
+### Requirement: A report from an earlier run is not left behind
+
+The command SHALL delete the report file of the same component and version before it does anything else, so that a run without a report leaves none. It SHALL keep the reports of other versions, and a failed deletion SHALL be logged without failing the command.
+
+#### Scenario: Skipped report on a kept checkout
+- **WHEN** an earlier run left a report for this version and SonarQube is unavailable in this run
+- **THEN** no report for this version remains
 
 ### Requirement: A task file from an earlier build is not used
 
