@@ -20,12 +20,14 @@ class ClassicSonarClientHttpTest {
     private val requests = mutableListOf<URI>()
     private var responseStatus = 200
     private var responseBody = "{}"
+    private var retryAfter: String? = null
 
     private val server =
         HttpServer.create(InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0).apply {
             createContext("/") { exchange ->
                 requests += exchange.requestURI
                 val body = responseBody.toByteArray()
+                retryAfter?.let { exchange.responseHeaders.add("Retry-After", it) }
                 exchange.sendResponseHeaders(responseStatus, body.size.toLong())
                 exchange.responseBody.use { it.write(body) }
             }
@@ -158,6 +160,23 @@ class ClassicSonarClientHttpTest {
 
             assertEquals(status, assertFailsWith<SonarRequestRejectedException> { client.getCeTask("task-1") }.status)
         }
+    }
+
+    @Test
+    fun `a client error that names a retry time is still a rejected request`() {
+        responseStatus = 429
+        retryAfter = "0"
+
+        assertEquals(429, assertFailsWith<SonarRequestRejectedException> { client.getCeTask("task-1") }.status)
+        assertEquals(429, assertFailsWith<SonarRequestRejectedException> { client.getQualityGateStatus("master", "proj") }.status)
+    }
+
+    @Test
+    fun `a server error that names a retry time means SonarQube is unavailable`() {
+        responseStatus = 503
+        retryAfter = "0"
+
+        assertFailsWith<SonarUnavailableException> { client.getCeTask("task-1") }
     }
 
     @Test

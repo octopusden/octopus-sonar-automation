@@ -16,16 +16,18 @@ private const val HTTP_SERVER_ERROR = 500
 internal fun <T> translatingErrors(request: () -> T): T =
     try {
         request()
-    } catch (e: RetryableException) {
-        throw SonarUnavailableException(e)
     } catch (e: FeignException) {
         throw when {
             e.status() >= HTTP_SERVER_ERROR -> SonarUnavailableException(e)
             e.status() >= HTTP_CLIENT_ERROR -> SonarRequestRejectedException(e.status(), e)
-            e.isInterruptedAnswer() -> SonarUnavailableException(e)
+            e.isConnectionFailure() -> SonarUnavailableException(e)
             else -> SonarUnreadableAnswerException(e)
         }
     }
 
-/** Feign reports a connection lost while reading the body with the status of the answer, such as 200. */
-private fun FeignException.isInterruptedAnswer() = cause.let { it is IOException && it !is JsonProcessingException }
+/**
+ * Check the status first: Feign also throws [RetryableException] for an error answer with a Retry-After header, such as 429.
+ * A connection lost while reading the body has the status of the answer, such as 200.
+ */
+private fun FeignException.isConnectionFailure() =
+    this is RetryableException || cause.let { it is IOException && it !is JsonProcessingException }

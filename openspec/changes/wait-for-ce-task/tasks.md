@@ -10,6 +10,7 @@ Every group is test-first: the test items come before the implementation items.
 - [x] 1.2 Implement the DTOs, the two methods and the error translation (Decision 5)
   - [x] 1.2.1 (added on review) An answer that stalls halfway raises `SonarUnavailableException`
   - [x] 1.2.2 (added on review) An answer that is not the expected JSON raises `SonarUnreadableAnswerException`
+  - [x] 1.2.3 (added on review) A 4xx answer with a `Retry-After` header, such as 429, raises `SonarRequestRejectedException`
 - [x] 1.3 Confirm tests pass
 
 ## 2. Finding the task file
