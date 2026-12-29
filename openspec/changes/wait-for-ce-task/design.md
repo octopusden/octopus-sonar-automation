@@ -35,6 +35,7 @@ data class ComponentDTO(val key: String, val analysisDate: String?)
 sealed class SonarClientException(message: String, cause: Throwable) : RuntimeException(message, cause)
 class SonarUnavailableException(...) : SonarClientException(...)
 class SonarRequestRejectedException(val status: Int, ...) : SonarClientException(...)
+class SonarUnreadableAnswerException(...) : SonarClientException(...)
 ```
 
 Existing `SonarClient` methods stay as they are. The DTOs above omit the response wrappers (`task`, `component`).
@@ -100,10 +101,12 @@ class SonarReportWorkflow(...) {
 - A 4xx answer to `api/ce/task` says nothing about the analysis.
 - Treating it as `NotProcessed` would switch the quality gate off for every build if the account lacked permission.
 - `Unknown` keeps today's behaviour and logs the HTTP status.
+- An answer that is not the expected JSON, such as a proxy's page or a task status this version does not know, is `Unknown` for the same reason. It is not polled again.
 
 ### 5. Keep polling through temporary unavailability
 
 - Connection errors, timeouts and 5xx answers raise `SonarUnavailableException`. The waiter retries them until its own timeout.
+- If the last poll still fails, the waiter throws that exception. The state of the task is not known, so `NotProcessed` would be a claim about the analysis that nobody checked.
 - Defaults: `--ce-task-timeout-seconds` 300, `--ce-task-poll-interval-seconds` 5. The first poll is immediate, so a finished task costs one request.
 
 ### 6. `NotProcessed` never evaluates the quality gate
@@ -114,8 +117,9 @@ class SonarReportWorkflow(...) {
 
 ### 7. One place handles unavailability
 
-- `SonarReportWorkflow` catches `SonarUnavailableException` from the gate check and from the report, and finishes successfully without a report.
-- Rejected requests outside the CE poll and the `getComponent` call still fail the step, as today. A wrong password must stay visible.
+- `SonarReportWorkflow` catches `SonarUnavailableException` from the wait, the gate check and the report, and finishes successfully without a report.
+- An outage that outlasts the wait ends the run without any further request.
+- Rejected requests outside the CE poll and the `getComponent` call still fail the step, as today. So do unreadable answers outside the CE poll. A wrong password must stay visible.
 - The workflow prints at most one `buildStatus` for the CE result or unavailability. If gate messages were already printed, it only logs the later failure. A passed gate prints nothing, so an outage after it still sets the warning.
 
 ### 8. Old data is marked in both templates
@@ -123,6 +127,12 @@ class SonarReportWorkflow(...) {
 - `ReportData` gains a nullable `staleAnalysis` holding the reason and date. Null renders exactly today's HTML.
 - When it is set, both templates show the banner, and the gate label becomes `Previous quality gate: passed` or `Previous quality gate: failed`.
 - `sast-no-issue-report.vm` also replaces "All code in this branch is clean", which would be a claim about code SonarQube has not processed.
+
+### 9. A failed gate is reported without further requests
+
+- `QualityGateChecker` returns a failed gate at once. It requests the new issue count and the ratings only for a passed gate.
+- The build problem never used those values, so its text is unchanged.
+- Otherwise an outage in one of those requests would replace a known gate failure with an "unavailable" warning and leave the build green.
 
 ## Risks / Trade-offs
 

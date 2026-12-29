@@ -47,20 +47,22 @@ class QualityGateChecker(
 
     /**
      * Performs quality gate status, new issue count, and failed metrics checks against SonarQube.
+     *
+     * A failed gate decides the build status alone, so it is returned at once, without issues or
+     * metrics. An outage in those requests could otherwise hide the failure.
      */
     fun check(
         projectKey: String,
         branch: String,
     ): QualityGateCheckResult {
         val qualityGateStatus = fetchQualityGateStatus(projectKey, branch)
+        val gateOnly = QualityGateCheckResult(qualityGateStatus, newIssueCount = 0, failedMetrics = emptyList())
+        if (!gateOnly.isQualityGatePassed) return gateOnly
+
         val newIssueCount = fetchNewIssueCount(projectKey, branch)
         val failedMetrics = fetchFailedMetrics(projectKey, branch)
 
-        return QualityGateCheckResult(
-            qualityGateStatus = qualityGateStatus,
-            newIssueCount = newIssueCount,
-            failedMetrics = failedMetrics,
-        )
+        return gateOnly.copy(newIssueCount = newIssueCount, failedMetrics = failedMetrics)
     }
 
     private fun fetchQualityGateStatus(

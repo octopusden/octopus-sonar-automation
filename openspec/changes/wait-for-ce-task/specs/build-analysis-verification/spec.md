@@ -42,7 +42,7 @@ The command SHALL look for `target/sonar/report-task.txt`, `build/sonar/report-t
 
 ### Requirement: An unprocessed analysis does not fail the build
 
-When the CE task is failed, canceled or still unfinished at the timeout, the command SHALL succeed, SHALL set the build status text to `Warning: SonarQube did not process the analysis (<reason>)`, and SHALL NOT emit a quality gate build problem. It SHALL log the task link and the server's error message when they are available.
+When the CE task is failed, canceled or reported as unfinished at the timeout, the command SHALL succeed, SHALL set the build status text to `Warning: SonarQube did not process the analysis (<reason>)`, and SHALL NOT emit a quality gate build problem. It SHALL log the task link and the server's error message when they are available.
 
 #### Scenario: Task failed
 - **WHEN** the CE task ends as `FAILED` with an error message
@@ -82,7 +82,7 @@ When the analysis was not processed, a report generated for a production branch 
 
 ### Requirement: An unidentifiable analysis keeps the existing behaviour
 
-When no usable task file is found, or SonarQube rejects the task request with a 4xx answer, the command SHALL log a warning with the cause and SHALL then check the gate and generate the report as it did before this change.
+When no usable task file is found, or SonarQube rejects the task request with a 4xx answer or gives an answer to it that cannot be read, the command SHALL log a warning with the cause and SHALL then check the gate and generate the report as it did before this change.
 
 #### Scenario: No task file
 - **WHEN** no task file exists at any searched location
@@ -92,6 +92,14 @@ When no usable task file is found, or SonarQube rejects the task request with a 
 - **WHEN** SonarQube answers the task request with 403
 - **THEN** the log holds the HTTP status, and the gate check still decides the build status
 
+#### Scenario: Task answer cannot be read
+- **WHEN** the task request is answered with something other than the expected JSON, or with an unknown task status
+- **THEN** the log holds the cause, the task is not polled again, and the gate check still decides the build status
+
+#### Scenario: Gate answer cannot be read
+- **WHEN** the quality gate request is answered with something other than the expected JSON
+- **THEN** the command fails
+
 ### Requirement: An unavailable SonarQube does not fail the build
 
 When SonarQube cannot be reached or answers with 5xx while data is being read, the command SHALL log a warning, SHALL write no report and SHALL succeed. It SHALL set a warning build status text unless it has already set a build status or a build problem in this run.
@@ -100,9 +108,17 @@ When SonarQube cannot be reached or answers with 5xx while data is being read, t
 - **WHEN** every request to SonarQube fails to connect
 - **THEN** the build status holds a warning, no report is written and the command succeeds
 
+#### Scenario: Server still down when the wait ends
+- **WHEN** a task file was found and the last poll before the timeout fails with a connection error or a 5xx answer
+- **THEN** the build status warning says SonarQube is unavailable, no further request is sent, no report is written and the command succeeds
+
 #### Scenario: Server goes down after the gate check
 - **WHEN** the gate check has set a build status or a build problem, and the report requests then fail to connect
 - **THEN** that status stays in place, no report is written and the command succeeds
+
+#### Scenario: Server goes down right after a failed gate is read
+- **WHEN** the gate request answers `ERROR` and every later request fails to connect
+- **THEN** the quality gate build problem is emitted, no report is written and the command succeeds
 
 #### Scenario: Wrong credentials
 - **WHEN** SonarQube rejects the gate request with 401

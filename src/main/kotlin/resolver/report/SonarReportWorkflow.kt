@@ -40,15 +40,16 @@ class SonarReportWorkflow(
     private val reportGenerator = ReportGenerator(sonarClient)
 
     fun run() {
-        val outcome = awaitAnalysis()
-        val statusMessages =
-            try {
-                statusMessages(outcome)
-            } catch (e: SonarUnavailableException) {
-                logger.warn("No report was generated: {}", e.message)
-                echo(notifier.unavailableMessage())
-                return
-            }
+        val outcome: AnalysisOutcome
+        val statusMessages: List<String>
+        try {
+            outcome = awaitAnalysis()
+            statusMessages = statusMessages(outcome)
+        } catch (e: SonarUnavailableException) {
+            logger.warn("No report was generated: {}", e.message)
+            echo(notifier.unavailableMessage())
+            return
+        }
         statusMessages.forEach(echo)
 
         if (!request.isProductionBranch) {
@@ -99,7 +100,7 @@ class SonarReportWorkflow(
             if (outcome is AnalysisOutcome.NotProcessed) {
                 val analysisDate = previousAnalysisDate()
                 if (analysisDate == null) {
-                    echo("Skipping report generation: ${request.sourceBranch} has no earlier analysis")
+                    echo("Skipping report generation: no earlier analysis of ${request.sourceBranch} could be read")
                     return
                 }
                 StaleAnalysis(outcome.reason, analysisDate)

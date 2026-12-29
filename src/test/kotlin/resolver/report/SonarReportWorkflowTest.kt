@@ -6,6 +6,7 @@ import io.mockk.verify
 import org.octopusden.octopus.sonar.client.SonarClient
 import org.octopusden.octopus.sonar.client.SonarRequestRejectedException
 import org.octopusden.octopus.sonar.client.SonarUnavailableException
+import org.octopusden.octopus.sonar.client.SonarUnreadableAnswerException
 import org.octopusden.octopus.sonar.client.dto.CeTaskDTO
 import org.octopusden.octopus.sonar.client.dto.CeTaskStatus
 import org.octopusden.octopus.sonar.client.dto.ComponentDTO
@@ -138,6 +139,7 @@ class SonarReportWorkflowTest {
 
         assertContains(statuses().single(), "CANCELED")
         assertFalse(report().exists())
+        assertEquals("Skipping report generation: no earlier analysis of master could be read", output.last())
     }
 
     @Test
@@ -173,6 +175,24 @@ class SonarReportWorkflowTest {
     }
 
     @Test
+    fun `an unreadable task answer keeps the gate check`() {
+        scannerRan()
+        branchHas(gate = "ERROR")
+        every { sonarClient.getCeTask(any()) } throws SonarUnreadableAnswerException(IOException("not JSON"))
+
+        run()
+
+        assertContains(statuses().single(), "buildProblem")
+    }
+
+    @Test
+    fun `an unreadable gate answer fails the run`() {
+        every { sonarClient.getQualityGateStatus(any(), any()) } throws SonarUnreadableAnswerException(IOException("not JSON"))
+
+        assertFailsWith<SonarUnreadableAnswerException> { run() }
+    }
+
+    @Test
     fun `an unavailable server warns without a report`() {
         every { sonarClient.getQualityGateStatus(any(), any()) } throws unavailable
 
@@ -183,6 +203,19 @@ class SonarReportWorkflowTest {
     }
 
     @Test
+    fun `an outage during the whole wait ends the run without further requests`() {
+        scannerRan()
+        every { sonarClient.getCeTask(any()) } throws unavailable
+
+        run()
+
+        assertEquals(listOf("##teamcity[buildStatus text='Warning: SonarQube is unavailable, no report was generated']"), statuses())
+        assertFalse(report().exists())
+        verify(exactly = 0) { sonarClient.getQualityGateStatus(any(), any()) }
+        verify(exactly = 0) { sonarClient.getComponent(any(), any()) }
+    }
+
+    @Test
     fun `an outage after the gate result keeps that result`() {
         branchHas(newIssues = 3)
         every { sonarClient.searchHotspots(any(), any(), any(), any(), any()) } throws unavailable
@@ -190,6 +223,18 @@ class SonarReportWorkflowTest {
         run()
 
         assertContains(statuses().single(), "3 new SAST issues found")
+        assertFalse(report().exists())
+    }
+
+    @Test
+    fun `an outage right after a failed gate still fails the build`() {
+        branchHas(gate = "ERROR")
+        every { sonarClient.searchIssues(any(), any(), any(), any(), any(), any()) } throws unavailable
+        every { sonarClient.getMeasures(any(), any(), any()) } throws unavailable
+
+        run()
+
+        assertContains(statuses().single(), "buildProblem")
         assertFalse(report().exists())
     }
 

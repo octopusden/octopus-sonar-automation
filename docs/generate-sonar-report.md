@@ -29,16 +29,16 @@ The command reads the task ID from the `report-task.txt` written by the scanner 
 | Gradle plugin | `build/sonar/report-task.txt`  |
 | Scanner CLI   | `.scannerwork/report-task.txt` |
 
-Files that name another project are ignored, and the newest of the rest is used. Set `--report-task-file` when the scanner writes the file elsewhere. That file is not cleaned up between builds, so make sure a leftover one cannot be picked up.
+Files that name another project are ignored, and the newest of the rest is used. Set `--report-task-file` when the scanner writes the file elsewhere. A relative path resolves against the current directory (the checkout directory in the meta-runner), not against `--work-dir`. That file is not cleaned up between builds, so make sure a leftover one cannot be picked up.
 
 | Result                                                        | Build status                                                                           | Report (production branches)                                                         |
 |---------------------------------------------------------------|----------------------------------------------------------------------------------------|--------------------------------------------------------------------------------------|
 | Task succeeded                                                | From the quality gate                                                                  | This build's analysis                                                                |
 | Task failed, was canceled or timed out                        | `Warning: SonarQube did not process the analysis (<reason>)`; the gate is not checked | Previous analysis, marked with a banner and its date. None if there is no earlier one |
-| No task file, or SonarQube rejected the task request          | From the quality gate, with a warning in the log                                       | Latest processed analysis, which may be an earlier one                               |
+| No usable task file, or the task request was rejected or its answer unreadable | From the quality gate, with a warning in the log                                       | Latest processed analysis, which may be an earlier one                               |
 | SonarQube is unavailable (no connection or a 5xx answer)      | `Warning: SonarQube is unavailable, no report was generated`                           | None                                                                                 |
 
-The step succeeds in the second and fourth case. If SonarQube becomes unavailable after a status was already set, that status stays.
+The step succeeds in the second and fourth case. An outage during the wait is retried until the timeout; if SonarQube is still unavailable then, the fourth case applies. If SonarQube becomes unavailable after a status was already set, that status stays.
 
 The SonarQube account needs permission to read `ce/task` for the project. Without it, the command cannot wait and falls into the third case.
 
@@ -53,6 +53,8 @@ The `QualityGateChecker` queries SonarQube for:
 | Quality gate status | `qualitygates/project_status` | Overall pass/fail                        |
 | New issue count     | `issues/search` (new code)    | Unresolved issues in the new code period |
 | Failed metrics      | `measures/component`          | Rating metrics below target              |
+
+The issue count and metrics are requested only when the gate passed. A failed gate is reported at once, so a SonarQube outage after it cannot hide the failure.
 
 **Quality gate statuses:**
 

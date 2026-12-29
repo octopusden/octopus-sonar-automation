@@ -103,4 +103,12 @@ class ReportTaskFileLocatorTest {
 
         assertNull(locate())
     }
+
+    @Test
+    fun `a file that cannot be parsed is skipped`() {
+        taskFile("target/sonar/report-task.txt", ceTaskId = "readable", modifiedAt = 1_000)
+        taskFile("build/sonar/report-task.txt", ceTaskId = "\\u12", modifiedAt = 9_000)
+
+        assertEquals("readable", locate()?.ceTaskId)
+    }
 }

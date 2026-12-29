@@ -28,7 +28,7 @@ Two failures follow:
 |---|---|---|
 | Processed | As today | As today |
 | Not processed: failed, canceled or timed out | Warning text; the gate is ignored | Previous analysis, with a banner and its date |
-| Unknown: no task file, or SonarQube refuses the task request | As today, plus a logged warning | As today |
+| Unknown: no task file, or SonarQube refuses the task request or answers it unreadably | As today, plus a logged warning | As today |
 
 - When SonarQube is unavailable, the step sets a warning, writes no report and succeeds.
 - When a task was not processed and the branch has no earlier analysis, the step also writes no report and succeeds.

@@ -1,5 +1,7 @@
 package org.octopusden.octopus.sonar.resolver.report
 
+import org.slf4j.LoggerFactory
+import java.io.IOException
 import java.nio.file.Path
 import java.util.Properties
 import kotlin.io.path.getLastModifiedTime
@@ -35,7 +37,7 @@ class ReportTaskFileLocator(
             .firstOrNull { it.projectKey == null || it.projectKey == projectKey }
 
     private fun parse(file: Path): ReportTask? {
-        val properties = Properties().apply { file.inputStream().use(::load) }
+        val properties = read(file) ?: return null
         val ceTaskId = properties.getProperty("ceTaskId")?.takeIf { it.isNotBlank() } ?: return null
         return ReportTask(
             ceTaskId = ceTaskId,
@@ -44,7 +46,20 @@ class ReportTaskFileLocator(
         )
     }
 
+    private fun read(file: Path): Properties? =
+        try {
+            Properties().apply { file.inputStream().use(::load) }
+        } catch (e: IOException) {
+            logger.warn("Could not read {}", file, e)
+            null
+        } catch (e: IllegalArgumentException) {
+            logger.warn("Could not parse {}", file, e)
+            null
+        }
+
     companion object {
+        private val logger = LoggerFactory.getLogger(ReportTaskFileLocator::class.java)
+
         /** Where the Maven plugin, the Gradle plugin and the scanner CLI write the file. */
         fun defaultLocations(workDir: Path): List<Path> =
             listOf("target/sonar", "build/sonar", ".scannerwork").map { workDir.resolve(it).resolve("report-task.txt") }

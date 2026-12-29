@@ -3,6 +3,7 @@ package org.octopusden.octopus.sonar.resolver.report
 import org.octopusden.octopus.sonar.client.SonarClient
 import org.octopusden.octopus.sonar.client.SonarRequestRejectedException
 import org.octopusden.octopus.sonar.client.SonarUnavailableException
+import org.octopusden.octopus.sonar.client.SonarUnreadableAnswerException
 import org.octopusden.octopus.sonar.client.dto.CeTaskStatus
 import org.slf4j.LoggerFactory
 import java.time.Clock
@@ -11,8 +12,11 @@ import java.time.Duration
 /**
  * Polls one Compute Engine task until it ends or [timeout] passes.
  *
- * An unavailable server is polled again, since the task may still finish. A rejected request is
- * not: it says nothing about the analysis, so the outcome is [AnalysisOutcome.Unknown].
+ * An unavailable server is polled again, since the task may still finish. If the last poll still
+ * fails, [await] throws its [SonarUnavailableException].
+ *
+ * A rejected request or an unreadable answer is not polled again: it says nothing about the
+ * analysis, so the outcome is [AnalysisOutcome.Unknown].
  */
 class CeTaskWaiter(
     private val sonarClient: SonarClient,
@@ -34,7 +38,8 @@ class CeTaskWaiter(
             }
             val remaining = Duration.between(clock.instant(), deadline)
             if (!remaining.isPositive) {
-                return AnalysisOutcome.NotProcessed("timed out after ${timeout.toSeconds()} s", lastFailure?.message, task.ceTaskUrl)
+                lastFailure?.let { throw it }
+                return AnalysisOutcome.NotProcessed("timed out after ${timeout.toSeconds()} s", errorMessage = null, task.ceTaskUrl)
             }
             sleep(minOf(pollInterval, remaining))
         }
@@ -51,6 +56,8 @@ class CeTaskWaiter(
             }
         } catch (e: SonarRequestRejectedException) {
             AnalysisOutcome.Unknown("SonarQube answered the request for task ${task.ceTaskId} with HTTP ${e.status}")
+        } catch (e: SonarUnreadableAnswerException) {
+            AnalysisOutcome.Unknown("the answer for task ${task.ceTaskId} is unusable: ${e.message}")
         }
 
     companion object {

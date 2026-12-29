@@ -16,7 +16,8 @@ import org.octopusden.octopus.sonar.client.dto.QualityGateResponseDTO
  * `&branch=` or `&pullRequest=` query parameter.
  *
  * Every method throws [SonarUnavailableException] or [SonarRequestRejectedException]
- * when SonarQube does not answer the request successfully.
+ * when SonarQube does not answer the request successfully, and
+ * [SonarUnreadableAnswerException] when the answer is not the expected JSON.
  */
 interface SonarClient {
     fun getMeasures(

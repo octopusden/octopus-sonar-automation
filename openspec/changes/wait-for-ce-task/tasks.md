@@ -8,6 +8,8 @@ Every group is test-first: the test items come before the implementation items.
   - [x] 1.1.3 a refused connection and a 5xx answer raise `SonarUnavailableException`
   - [x] 1.1.4 a 401, 403 or 404 answer raises `SonarRequestRejectedException` with its status
 - [x] 1.2 Implement the DTOs, the two methods and the error translation (Decision 5)
+  - [x] 1.2.1 (added on review) An answer that stalls halfway raises `SonarUnavailableException`
+  - [x] 1.2.2 (added on review) An answer that is not the expected JSON raises `SonarUnreadableAnswerException`
 - [x] 1.3 Confirm tests pass
 
 ## 2. Finding the task file
@@ -18,6 +20,7 @@ Every group is test-first: the test items come before the implementation items.
   - [x] 2.1.3 an explicit path replaces the search, including when that file is missing
   - [x] 2.1.4 no file, or a file without `ceTaskId`, gives no task
 - [x] 2.2 Implement `ReportTaskFileLocator` and `ReportTask` (Decision 2)
+  - [x] 2.2.1 (added on review) A file that cannot be read or parsed is logged and skipped
 - [x] 2.3 Confirm tests pass
 
 ## 3. Waiting for the task
@@ -30,6 +33,8 @@ Every group is test-first: the test items come before the implementation items.
   - [x] 3.1.5 unavailability followed by success gives `Processed`
   - [x] 3.1.6 a rejected request gives `Unknown` without another poll
 - [x] 3.2 Implement `AnalysisOutcome` and `CeTaskWaiter` (Decisions 4 and 5)
+  - [x] 3.2.1 (added on review) An outage that outlasts the timeout is raised as `SonarUnavailableException`, not `NotProcessed`
+  - [x] 3.2.2 (added on review) An unreadable task answer gives `Unknown` without another poll
 - [x] 3.3 Confirm tests pass
 
 ## 4. Marking old data in the report
@@ -56,6 +61,8 @@ Every group is test-first: the test items come before the implementation items.
 - [x] 5.3 Write failing tests that `ReportGeneratorCommand` parses the new options, their defaults and blank paths
 - [x] 5.4 Add `--work-dir`, `--report-task-file`, `--ce-task-timeout-seconds` and `--ce-task-poll-interval-seconds`, and call the workflow
   - [x] 5.4.1 (added on review) An outage after a gate check that printed nothing still sets the warning
+  - [x] 5.4.2 (added on review) An outage right after a failed gate still emits the build problem (Decision 9)
+  - [x] 5.4.3 (added on review) An outage during the whole wait sets the "unavailable" warning and sends no further request
 - [x] 5.5 Confirm tests pass
 
 ## 6. `calculate-sonar-params`
@@ -70,7 +77,7 @@ Every group is test-first: the test items come before the implementation items.
 ## 7. Meta-runners
 
 - [x] 7.1 Write failing tests over the XML: both meta-runners pass `--work-dir "%WORK_DIR%"`, and `GenerateSonarReport` declares `WORK_DIR` (default `%WORK_DIR%`) and `REPORT_TASK_FILE` (default blank)
-- [ ] 7.2 Check that every build configuration using `GenerateSonarReport` defines `WORK_DIR`. Checked so far: the first 200 templates and the first 6000 configurations. All 304 configurations that use the step inherit it from the Gradle or the Maven build template, and both define `WORK_DIR` as the checkout directory. The listing stopped at those limits, so the rest is unchecked
+- [ ] 7.2 Check that every build configuration using `GenerateSonarReport` defines `WORK_DIR`. A partial check found no configuration without `WORK_DIR`; the rest is unchecked
 - [x] 7.3 Change both XML files and confirm tests pass
 
 ## 8. Documentation

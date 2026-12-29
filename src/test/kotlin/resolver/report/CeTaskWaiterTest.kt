@@ -6,6 +6,7 @@ import io.mockk.verify
 import org.octopusden.octopus.sonar.client.SonarClient
 import org.octopusden.octopus.sonar.client.SonarRequestRejectedException
 import org.octopusden.octopus.sonar.client.SonarUnavailableException
+import org.octopusden.octopus.sonar.client.SonarUnreadableAnswerException
 import org.octopusden.octopus.sonar.client.dto.CeTaskDTO
 import org.octopusden.octopus.sonar.client.dto.CeTaskStatus
 import java.io.IOException
@@ -17,6 +18,7 @@ import java.time.ZoneOffset
 import kotlin.test.Test
 import kotlin.test.assertContains
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertIs
 
 class CeTaskWaiterTest {
@@ -104,12 +106,19 @@ class CeTaskWaiterTest {
     }
 
     @Test
-    fun `an outage that outlasts the timeout is reported with its cause`() {
+    fun `an outage that outlasts the timeout says nothing about the analysis`() {
         every { sonarClient.getCeTask("task-1") } throws SonarUnavailableException(IOException("refused"))
 
-        val outcome = assertIs<AnalysisOutcome.NotProcessed>(await())
-        assertEquals("timed out after 12 s", outcome.reason)
-        assertContains(outcome.errorMessage.orEmpty(), "refused")
+        assertContains(assertFailsWith<SonarUnavailableException> { await() }.message.orEmpty(), "refused")
+        assertEquals(Duration.ofSeconds(12), sleeps.reduce(Duration::plus))
+    }
+
+    @Test
+    fun `a task still pending after an outage times out`() {
+        every { sonarClient.getCeTask("task-1") } throws
+            SonarUnavailableException(IOException("refused")) andThen task(CeTaskStatus.PENDING)
+
+        assertEquals("timed out after 12 s", assertIs<AnalysisOutcome.NotProcessed>(await()).reason)
     }
 
     @Test
@@ -117,6 +126,14 @@ class CeTaskWaiterTest {
         every { sonarClient.getCeTask("task-1") } throws SonarRequestRejectedException(403, IOException("forbidden"))
 
         assertContains(assertIs<AnalysisOutcome.Unknown>(await()).explanation, "403")
+        verify(exactly = 1) { sonarClient.getCeTask(any()) }
+    }
+
+    @Test
+    fun `an unreadable answer leaves the outcome unknown after one poll`() {
+        every { sonarClient.getCeTask("task-1") } throws SonarUnreadableAnswerException(IOException("not JSON"))
+
+        assertContains(assertIs<AnalysisOutcome.Unknown>(await()).explanation, "not JSON")
         verify(exactly = 1) { sonarClient.getCeTask(any()) }
     }
 }

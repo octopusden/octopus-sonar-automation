@@ -1,5 +1,6 @@
 package org.octopusden.octopus.sonar.client.impl
 
+import com.fasterxml.jackson.core.JsonProcessingException
 import com.fasterxml.jackson.databind.DeserializationFeature
 import com.fasterxml.jackson.databind.ObjectMapper
 import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
@@ -17,6 +18,7 @@ import feign.slf4j.Slf4jLogger
 import org.octopusden.octopus.sonar.client.SonarClient
 import org.octopusden.octopus.sonar.client.SonarRequestRejectedException
 import org.octopusden.octopus.sonar.client.SonarUnavailableException
+import org.octopusden.octopus.sonar.client.SonarUnreadableAnswerException
 import org.octopusden.octopus.sonar.client.dto.CeTaskDTO
 import org.octopusden.octopus.sonar.client.dto.CeTaskResponseDTO
 import org.octopusden.octopus.sonar.client.dto.ComponentDTO
@@ -25,6 +27,7 @@ import org.octopusden.octopus.sonar.client.dto.HotspotsResponseDTO
 import org.octopusden.octopus.sonar.client.dto.IssuesResponseDTO
 import org.octopusden.octopus.sonar.client.dto.MeasuresResponseDTO
 import org.octopusden.octopus.sonar.client.dto.QualityGateResponseDTO
+import java.io.IOException
 import java.util.concurrent.TimeUnit
 
 class ClassicSonarClient(
@@ -59,7 +62,7 @@ class ClassicSonarClient(
         @RequestLine("GET /api/ce/task")
         fun getCeTask(
             @QueryMap params: Map<String, Any>,
-        ): CeTaskResponseDTO
+        ): CeTaskResponseDTO?
 
         @RequestLine("GET /api/components/show")
         fun getComponent(
@@ -130,7 +133,9 @@ class ClassicSonarClient(
             )
         }
 
-    override fun getCeTask(id: String): CeTaskDTO = translatingErrors { api.getCeTask(mapOf("id" to id)).task }
+    override fun getCeTask(id: String): CeTaskDTO =
+        translatingErrors { api.getCeTask(mapOf("id" to id)) }?.task
+            ?: throw SonarUnreadableAnswerException(IOException("empty body"))
 
     override fun getComponent(
         branch: String,
@@ -149,9 +154,13 @@ class ClassicSonarClient(
             throw when {
                 e.status() >= HTTP_SERVER_ERROR -> SonarUnavailableException(e)
                 e.status() >= HTTP_CLIENT_ERROR -> SonarRequestRejectedException(e.status(), e)
-                else -> e
+                e.isInterruptedAnswer() -> SonarUnavailableException(e)
+                else -> SonarUnreadableAnswerException(e)
             }
         }
+
+    /** Feign reports a connection lost while reading the body with the status of the answer, such as 200. */
+    private fun FeignException.isInterruptedAnswer() = cause.let { it is IOException && it !is JsonProcessingException }
 
     private fun branchParams(branch: String): Map<String, Any> = ClassicSonarClient.branchParams(branch)
 

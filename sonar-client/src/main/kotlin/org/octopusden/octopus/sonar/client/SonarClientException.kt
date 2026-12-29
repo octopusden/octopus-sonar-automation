@@ -15,3 +15,8 @@ class SonarRequestRejectedException(
     val status: Int,
     cause: Throwable,
 ) : SonarClientException("SonarQube rejected the request with HTTP $status: ${cause.message}", cause)
+
+/** The answer was neither an error nor the expected JSON, such as a proxy's page or a value this client does not know. */
+class SonarUnreadableAnswerException(
+    cause: Throwable,
+) : SonarClientException("SonarQube's answer could not be read: ${cause.message}", cause)

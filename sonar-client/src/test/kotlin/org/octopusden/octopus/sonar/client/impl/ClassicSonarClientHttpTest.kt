@@ -3,10 +3,13 @@ package org.octopusden.octopus.sonar.client.impl
 import com.sun.net.httpserver.HttpServer
 import org.octopusden.octopus.sonar.client.SonarRequestRejectedException
 import org.octopusden.octopus.sonar.client.SonarUnavailableException
+import org.octopusden.octopus.sonar.client.SonarUnreadableAnswerException
 import org.octopusden.octopus.sonar.client.dto.CeTaskStatus
 import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.URI
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -101,11 +104,38 @@ class ClassicSonarClientHttpTest {
     }
 
     @Test
+    fun `an answer that stalls halfway means SonarQube is unavailable`() {
+        val clientGaveUp = CountDownLatch(1)
+        server.createContext("/api/ce/task") { exchange ->
+            exchange.sendResponseHeaders(200, 1_000)
+            exchange.responseBody.write("""{"task":""".toByteArray())
+            exchange.responseBody.flush()
+            clientGaveUp.await(10, TimeUnit.SECONDS)
+            exchange.close()
+        }
+
+        try {
+            assertFailsWith<SonarUnavailableException> { client.getCeTask("task-1") }
+        } finally {
+            clientGaveUp.countDown()
+        }
+    }
+
+    @Test
     fun `a client error keeps its HTTP status`() {
         listOf(401, 403, 404).forEach { status ->
             responseStatus = status
 
             assertEquals(status, assertFailsWith<SonarRequestRejectedException> { client.getCeTask("task-1") }.status)
+        }
+    }
+
+    @Test
+    fun `an answer that is not the expected JSON is unreadable`() {
+        listOf("<html></html>", """{"task":{"id":"task-1","status":"NEW_STATUS"}}""", "{}", "").forEach { answer ->
+            responseBody = answer
+
+            assertFailsWith<SonarUnreadableAnswerException>("answer: '$answer'") { client.getCeTask("task-1") }
         }
     }
 
