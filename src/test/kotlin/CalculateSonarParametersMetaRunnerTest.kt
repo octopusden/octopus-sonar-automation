@@ -4,6 +4,7 @@ import org.w3c.dom.Element
 import java.io.File
 import javax.xml.parsers.DocumentBuilderFactory
 import kotlin.test.Test
+import kotlin.test.assertContains
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
 
@@ -44,5 +45,10 @@ class CalculateSonarParametersMetaRunnerTest {
     @Test
     fun `fetch step runs unconditionally, since the build-tool plugin scan needs the target branch too`() {
         assertNull(fetchStep["teamcity.step.conditions"])
+    }
+
+    @Test
+    fun `calculation cleans up task files where the scanner will run`() {
+        assertContains(metaRunner.textContent, "--work-dir \"%WORK_DIR%\"")
     }
 }

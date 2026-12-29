@@ -31,6 +31,14 @@ data class ReportHotspotItem(
 )
 
 /**
+ * Marks report data that comes from an analysis earlier than the current build's.
+ */
+data class StaleAnalysis(
+    val reason: String,
+    val analysisDate: String,
+)
+
+/**
  * Aggregated data required to render the SAST report.
  */
 data class ReportData(
@@ -48,4 +56,5 @@ data class ReportData(
     val sonarServerUrl: String,
     val sonarProjectKey: String,
     val sourceBranch: String,
+    val staleAnalysis: StaleAnalysis? = null,
 )

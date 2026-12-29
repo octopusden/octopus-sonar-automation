@@ -224,6 +224,9 @@
 </style>
 </head>
 <body>
+#if($staleAnalysis)
+#parse("templates/stale-analysis-notice.vm")
+#end
 
 <!-- HEADER -->
 <div class="header">
@@ -251,10 +254,17 @@
     </svg>
   </div>
   <div class="clean-text">
+#if($staleAnalysis)
+    <div class="clean-title">No issues in the previous analysis</div>
+    <div class="clean-subtitle">
+      SonarQube has not processed the code of this build, so its issues are not known.
+    </div>
+#else
     <div class="clean-title">No new issues found</div>
     <div class="clean-subtitle">
       All code in this branch is clean. No security vulnerabilities, bugs, or code smells were introduced. No security hotspots require review.
     </div>
+#end
   </div>
 </div>
 

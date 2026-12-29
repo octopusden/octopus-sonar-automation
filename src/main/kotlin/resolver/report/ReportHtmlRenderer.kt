@@ -50,9 +50,10 @@ class ReportHtmlRenderer {
         context.put("repository", data.repository)
         context.put("effortTotal", data.effortTotal)
         context.put("sourceBranch", data.sourceBranch)
+        context.put("staleAnalysis", data.staleAnalysis)
 
         // Quality gate
-        val (cssClass, label) = qualityGateDisplay(data.qualityGateStatus)
+        val (cssClass, label) = qualityGateDisplay(data.qualityGateStatus, isPrevious = data.staleAnalysis != null)
         context.put("qualityGateCssClass", cssClass)
         context.put("qualityGateLabel", label)
 
@@ -106,10 +107,13 @@ class ReportHtmlRenderer {
             else -> raw.uppercase()
         }
 
-    private fun qualityGateDisplay(status: String): Pair<String, String> =
+    private fun qualityGateDisplay(
+        status: String,
+        isPrevious: Boolean,
+    ): Pair<String, String> =
         when (status.uppercase()) {
-            "OK", "WARN" -> "passed" to "Quality Gate Passed"
-            else -> "failed" to "Quality Gate Failed"
+            "OK", "WARN" -> "passed" to if (isPrevious) "Previous quality gate: passed" else "Quality Gate Passed"
+            else -> "failed" to if (isPrevious) "Previous quality gate: failed" else "Quality Gate Failed"
         }
 
     /**

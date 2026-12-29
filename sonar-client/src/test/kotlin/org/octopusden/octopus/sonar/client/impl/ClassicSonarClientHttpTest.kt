@@ -1,0 +1,118 @@
+package org.octopusden.octopus.sonar.client.impl
+
+import com.sun.net.httpserver.HttpServer
+import org.octopusden.octopus.sonar.client.SonarRequestRejectedException
+import org.octopusden.octopus.sonar.client.SonarUnavailableException
+import org.octopusden.octopus.sonar.client.dto.CeTaskStatus
+import java.net.InetAddress
+import java.net.InetSocketAddress
+import java.net.URI
+import kotlin.test.AfterTest
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertNull
+
+class ClassicSonarClientHttpTest {
+    private val requests = mutableListOf<URI>()
+    private var responseStatus = 200
+    private var responseBody = "{}"
+
+    private val server =
+        HttpServer.create(InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0).apply {
+            createContext("/") { exchange ->
+                requests += exchange.requestURI
+                val body = responseBody.toByteArray()
+                exchange.sendResponseHeaders(responseStatus, body.size.toLong())
+                exchange.responseBody.use { it.write(body) }
+            }
+            start()
+        }
+
+    private val client = clientFor("http://${server.address.hostString}:${server.address.port}")
+
+    private fun clientFor(url: String) =
+        ClassicSonarClient(
+            object : SonarClientParametersProvider {
+                override fun getBaseUrl() = url
+
+                override fun getUsername() = "user"
+
+                override fun getPassword() = "password"
+
+                override fun getConnectTimeoutInMillis() = 1_000L
+
+                override fun getReadTimeoutInMillis() = 1_000L
+            },
+        )
+
+    @AfterTest
+    fun stopServer() = server.stop(0)
+
+    @Test
+    fun `getCeTask reads every task status`() {
+        CeTaskStatus.entries.forEach { status ->
+            responseBody = """{"task":{"id":"task-1","type":"REPORT","status":"$status"}}"""
+
+            val task = client.getCeTask("task-1")
+
+            assertEquals(status, task.status)
+            assertNull(task.errorMessage)
+        }
+        assertEquals("/api/ce/task?id=task-1", requests.first().toString())
+    }
+
+    @Test
+    fun `getCeTask reads the error message of a failed task`() {
+        responseBody = """{"task":{"id":"task-1","status":"FAILED","errorMessage":"Unrecoverable indexing failures"}}"""
+
+        assertEquals("Unrecoverable indexing failures", client.getCeTask("task-1").errorMessage)
+    }
+
+    @Test
+    fun `getComponent reads the analysis date of a branch`() {
+        responseBody = """{"component":{"key":"proj","analysisDate":"2026-11-14T06:41:57+0000"},"ancestors":[]}"""
+
+        assertEquals("2026-11-14T06:41:57+0000", client.getComponent("master", "proj").analysisDate)
+        assertEquals(setOf("branch=master", "component=proj"), queryParameters())
+    }
+
+    @Test
+    fun `getComponent accepts a pull request that has no analysis date`() {
+        responseBody = """{"component":{"key":"proj"}}"""
+
+        assertNull(client.getComponent("pull-requests/42", "proj").analysisDate)
+        assertEquals(setOf("pullRequest=42", "component=proj"), queryParameters())
+    }
+
+    @Test
+    fun `a server error means SonarQube is unavailable`() {
+        responseStatus = 503
+
+        assertFailsWith<SonarUnavailableException> { client.getCeTask("task-1") }
+        assertFailsWith<SonarUnavailableException> { client.getQualityGateStatus("master", "proj") }
+    }
+
+    @Test
+    fun `a refused connection means SonarQube is unavailable`() {
+        server.stop(0)
+
+        assertFailsWith<SonarUnavailableException> { client.getCeTask("task-1") }
+    }
+
+    @Test
+    fun `a client error keeps its HTTP status`() {
+        listOf(401, 403, 404).forEach { status ->
+            responseStatus = status
+
+            assertEquals(status, assertFailsWith<SonarRequestRejectedException> { client.getCeTask("task-1") }.status)
+        }
+    }
+
+    private fun queryParameters() =
+        requests
+            .last()
+            .query
+            .split("&")
+            .toSet()
+}

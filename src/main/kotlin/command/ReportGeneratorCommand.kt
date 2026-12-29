@@ -8,12 +8,17 @@ import com.github.ajalt.clikt.parameters.options.required
 import com.github.ajalt.clikt.parameters.types.int
 import org.octopusden.octopus.sonar.client.impl.ClassicSonarClient
 import org.octopusden.octopus.sonar.client.impl.SonarClientParametersProvider
+import org.octopusden.octopus.sonar.resolver.report.CeTaskWaiter
 import org.octopusden.octopus.sonar.resolver.report.QualityGateChecker
-import org.octopusden.octopus.sonar.resolver.report.ReportGenerator
-import org.octopusden.octopus.sonar.resolver.report.TeamCityNotifier
+import org.octopusden.octopus.sonar.resolver.report.ReportTaskFileLocator
+import org.octopusden.octopus.sonar.resolver.report.SonarReportRequest
+import org.octopusden.octopus.sonar.resolver.report.SonarReportWorkflow
+import java.nio.file.Path
+import java.time.Duration
 
-class ReportGeneratorCommand :
-    CliktCommand(
+class ReportGeneratorCommand(
+    private val environment: (String) -> String? = System::getenv,
+) : CliktCommand(
         name = "generate-sonar-report",
     ) {
     private val sonarUrl by option(SONAR_SERVER_URL_OPTION, help = "Sonar server URL")
@@ -54,56 +59,83 @@ class ReportGeneratorCommand :
         .default(5)
         .check("$QUALITY_GATE_RETRY_DELAY_SECONDS_OPTION must be >= 0") { it >= 0 }
 
+    private val workDir by option(
+        WORK_DIR_OPTION,
+        help = "Directory the scanner ran in, searched for report-task.txt. Blank means the current directory",
+    ).default("")
+
+    private val reportTaskFile by option(
+        REPORT_TASK_FILE_OPTION,
+        help = "Path to report-task.txt, used instead of searching the work directory. Blank means search",
+    ).default("")
+
+    private val ceTaskTimeoutSeconds by option(
+        CE_TASK_TIMEOUT_SECONDS_OPTION,
+        help = "Seconds to wait for SonarQube to process the analysis",
+    ).int()
+        .default(300)
+        .check("$CE_TASK_TIMEOUT_SECONDS_OPTION must be >= 0") { it >= 0 }
+
+    private val ceTaskPollIntervalSeconds by option(
+        CE_TASK_POLL_INTERVAL_SECONDS_OPTION,
+        help = "Seconds between checks of the analysis task",
+    ).int()
+        .default(5)
+        .check("$CE_TASK_POLL_INTERVAL_SECONDS_OPTION must be >= 1") { it >= 1 }
+
     override fun run() {
-        val sonarClient =
-            ClassicSonarClient(
-                object : SonarClientParametersProvider {
-                    override fun getBaseUrl() = sonarUrl
-
-                    override fun getUsername() =
-                        System.getenv(SONAR_USERNAME_ENV)?.takeIf { it.isNotEmpty() }
-                            ?: throw IllegalStateException("Environment variable $SONAR_USERNAME_ENV must be set and non-empty")
-
-                    override fun getPassword() =
-                        System.getenv(SONAR_PASSWORD_ENV)?.takeIf { it.isNotEmpty() }
-                            ?: throw IllegalStateException("Environment variable $SONAR_PASSWORD_ENV must be set and non-empty")
-
-                    override fun getConnectTimeoutInMillis() = 30_000L
-
-                    override fun getReadTimeoutInMillis() = 60_000L
-                },
-            )
-
-        val qualityGateChecker =
-            QualityGateChecker(
-                sonarClient = sonarClient,
-                maxRetries = qualityGateMaxRetries,
-                retryDelaySeconds = qualityGateRetryDelaySeconds,
-            )
-        val checkResult = qualityGateChecker.check(sonarProjectKey, sonarSourceBranch)
-
-        val notifier = TeamCityNotifier(sonarUrl, sonarProjectKey, sonarSourceBranch, sonarTargetBranch)
-        notifier.buildMessages(checkResult).forEach { echo(it) }
-
-        if (sonarSourceBranch != sonarTargetBranch) {
-            echo("Skipping report generation for non production branch $sonarSourceBranch")
-            return
-        }
-
-        val reportGenerator = ReportGenerator(sonarClient)
-
-        val outputFile =
-            reportGenerator.generate(
-                projectKey = sonarProjectKey,
-                branch = sonarSourceBranch,
-                componentName = componentName,
-                componentVersion = componentVersion,
-                sonarProjectName = sonarProjectName,
-                sonarServerUrl = sonarUrl,
-            )
-
-        echo("SAST report generated: ${outputFile.absolutePath}")
+        val sonarClient = createSonarClient()
+        SonarReportWorkflow(
+            request =
+                SonarReportRequest(
+                    projectKey = sonarProjectKey,
+                    projectName = sonarProjectName,
+                    sourceBranch = sonarSourceBranch,
+                    targetBranch = sonarTargetBranch,
+                    componentName = componentName,
+                    componentVersion = componentVersion,
+                    serverUrl = sonarUrl,
+                ),
+            sonarClient = sonarClient,
+            taskFileLocator =
+                ReportTaskFileLocator(
+                    workDir = Path.of(workDir),
+                    explicitFile = reportTaskFile.takeIf { it.isNotBlank() }?.let(Path::of),
+                ),
+            taskWaiter =
+                CeTaskWaiter(
+                    sonarClient = sonarClient,
+                    timeout = Duration.ofSeconds(ceTaskTimeoutSeconds.toLong()),
+                    pollInterval = Duration.ofSeconds(ceTaskPollIntervalSeconds.toLong()),
+                ),
+            qualityGateChecker =
+                QualityGateChecker(
+                    sonarClient = sonarClient,
+                    maxRetries = qualityGateMaxRetries,
+                    retryDelaySeconds = qualityGateRetryDelaySeconds,
+                ),
+            echo = { echo(it) },
+        ).run()
     }
+
+    private fun createSonarClient() =
+        ClassicSonarClient(
+            object : SonarClientParametersProvider {
+                override fun getBaseUrl() = sonarUrl
+
+                override fun getUsername() = requiredVariable(SONAR_USERNAME_ENV)
+
+                override fun getPassword() = requiredVariable(SONAR_PASSWORD_ENV)
+
+                override fun getConnectTimeoutInMillis() = 30_000L
+
+                override fun getReadTimeoutInMillis() = 60_000L
+            },
+        )
+
+    private fun requiredVariable(name: String) =
+        environment(name)?.takeIf { it.isNotEmpty() }
+            ?: error("Environment variable $name must be set and non-empty")
 
     companion object {
         const val SONAR_SERVER_URL_OPTION = "--sonar-server-url"
@@ -118,6 +150,11 @@ class ReportGeneratorCommand :
 
         const val QUALITY_GATE_MAX_RETRIES_OPTION = "--quality-gate-max-retries"
         const val QUALITY_GATE_RETRY_DELAY_SECONDS_OPTION = "--quality-gate-retry-delay-seconds"
+
+        const val WORK_DIR_OPTION = "--work-dir"
+        const val REPORT_TASK_FILE_OPTION = "--report-task-file"
+        const val CE_TASK_TIMEOUT_SECONDS_OPTION = "--ce-task-timeout-seconds"
+        const val CE_TASK_POLL_INTERVAL_SECONDS_OPTION = "--ce-task-poll-interval-seconds"
 
         const val SONAR_USERNAME_ENV = "SONAR_USERNAME"
         const val SONAR_PASSWORD_ENV = "SONAR_PASSWORD"

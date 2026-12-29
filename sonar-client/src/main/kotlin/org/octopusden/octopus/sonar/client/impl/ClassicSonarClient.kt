@@ -4,15 +4,23 @@ import com.fasterxml.jackson.databind.DeserializationFeature
 import com.fasterxml.jackson.databind.ObjectMapper
 import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
 import feign.Feign
+import feign.FeignException
 import feign.Logger
 import feign.QueryMap
 import feign.Request
 import feign.RequestLine
+import feign.RetryableException
 import feign.auth.BasicAuthRequestInterceptor
 import feign.jackson.JacksonDecoder
 import feign.jackson.JacksonEncoder
 import feign.slf4j.Slf4jLogger
 import org.octopusden.octopus.sonar.client.SonarClient
+import org.octopusden.octopus.sonar.client.SonarRequestRejectedException
+import org.octopusden.octopus.sonar.client.SonarUnavailableException
+import org.octopusden.octopus.sonar.client.dto.CeTaskDTO
+import org.octopusden.octopus.sonar.client.dto.CeTaskResponseDTO
+import org.octopusden.octopus.sonar.client.dto.ComponentDTO
+import org.octopusden.octopus.sonar.client.dto.ComponentResponseDTO
 import org.octopusden.octopus.sonar.client.dto.HotspotsResponseDTO
 import org.octopusden.octopus.sonar.client.dto.IssuesResponseDTO
 import org.octopusden.octopus.sonar.client.dto.MeasuresResponseDTO
@@ -47,6 +55,16 @@ class ClassicSonarClient(
         fun searchHotspots(
             @QueryMap params: Map<String, Any>,
         ): HotspotsResponseDTO
+
+        @RequestLine("GET /api/ce/task")
+        fun getCeTask(
+            @QueryMap params: Map<String, Any>,
+        ): CeTaskResponseDTO
+
+        @RequestLine("GET /api/components/show")
+        fun getComponent(
+            @QueryMap params: Map<String, Any>,
+        ): ComponentResponseDTO
     }
 
     private val api: SonarFeignApi = buildClient()
@@ -56,20 +74,24 @@ class ClassicSonarClient(
         component: String,
         metricKeys: String,
     ): MeasuresResponseDTO =
-        api.getMeasures(
-            branchParams(branch) + mapOf(
-                "component" to component,
-                "metricKeys" to metricKeys,
-            ),
-        )
+        translatingErrors {
+            api.getMeasures(
+                branchParams(branch) + mapOf(
+                    "component" to component,
+                    "metricKeys" to metricKeys,
+                ),
+            )
+        }
 
     override fun getQualityGateStatus(
         branch: String,
         projectKey: String,
     ): QualityGateResponseDTO =
-        api.getQualityGateStatus(
-            branchParams(branch) + mapOf("projectKey" to projectKey),
-        )
+        translatingErrors {
+            api.getQualityGateStatus(
+                branchParams(branch) + mapOf("projectKey" to projectKey),
+            )
+        }
 
     override fun searchIssues(
         componentKeys: String,
@@ -87,7 +109,7 @@ class ClassicSonarClient(
         ).also {
             if (inNewCodePeriod != null) it["inNewCodePeriod"] = inNewCodePeriod
         }
-        return api.searchIssues(params)
+        return translatingErrors { api.searchIssues(params) }
     }
 
     override fun searchHotspots(
@@ -97,14 +119,39 @@ class ClassicSonarClient(
         ps: Int,
         p: Int,
     ): HotspotsResponseDTO =
-        api.searchHotspots(
-            branchParams(branch) + mapOf(
-                "project" to project,
-                "status" to status,
-                "ps" to ps,
-                "p" to p,
-            ),
-        )
+        translatingErrors {
+            api.searchHotspots(
+                branchParams(branch) + mapOf(
+                    "project" to project,
+                    "status" to status,
+                    "ps" to ps,
+                    "p" to p,
+                ),
+            )
+        }
+
+    override fun getCeTask(id: String): CeTaskDTO = translatingErrors { api.getCeTask(mapOf("id" to id)).task }
+
+    override fun getComponent(
+        branch: String,
+        component: String,
+    ): ComponentDTO =
+        translatingErrors {
+            api.getComponent(branchParams(branch) + mapOf("component" to component)).component
+        }
+
+    private fun <T> translatingErrors(request: () -> T): T =
+        try {
+            request()
+        } catch (e: RetryableException) {
+            throw SonarUnavailableException(e)
+        } catch (e: FeignException) {
+            throw when {
+                e.status() >= HTTP_SERVER_ERROR -> SonarUnavailableException(e)
+                e.status() >= HTTP_CLIENT_ERROR -> SonarRequestRejectedException(e.status(), e)
+                else -> e
+            }
+        }
 
     private fun branchParams(branch: String): Map<String, Any> = ClassicSonarClient.branchParams(branch)
 
@@ -131,6 +178,9 @@ class ClassicSonarClient(
             .target(SonarFeignApi::class.java, parametersProvider.getBaseUrl())
 
     companion object {
+        private const val HTTP_CLIENT_ERROR = 400
+        private const val HTTP_SERVER_ERROR = 500
+
         /**
          * Translates a branch identifier into the correct SonarQube query parameter map.
          */
